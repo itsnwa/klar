@@ -20,9 +20,9 @@ class SidebarManager: ObservableObject {
             }
         }
     }
-    /// Tabs ⌘-clicked in the sidebar, selected along with the active one
-    /// (`selectedItem`): saved tabs' IDs and regular tabs'. A menu on one of
-    /// them is for all of them.
+    /// Tabs ⌘-clicked in the sidebar, or in the range a ⇧-click selects,
+    /// selected along with the active one (`selectedItem`): saved tabs' IDs
+    /// and regular tabs'. A menu on one of them is for all of them.
     @Published var extraSelectedItems: Set<UUID> = []
     @Published var scrollToItem: UUID?
 

@@ -200,6 +200,12 @@ final class SidebarRowsView: NSView {
     private static let fastDoubleClickThreshold: TimeInterval = 0.3
     private var lastClickTime: TimeInterval = 0
     private var lastClickKey: SidebarRowKey?
+    /// The tab a ⇧-click selects from: the last one ⌘-clicked into the
+    /// selection while it's still in it, else the active tab
+    private var selectionAnchorID: UUID?
+    /// The tabs the last ⇧-click from the anchor selected, which the next
+    /// one from it replaces
+    private var lastRangeIDs: Set<UUID> = []
 
     // MARK: - Drag-and-drop state
 
@@ -1490,7 +1496,7 @@ final class SidebarRowsView: NSView {
         applySelection(to: cell, itemID: tabID, activeID: previewedSpace.map { $0.selectedItemID } ?? manager.selectedItem)
     }
 
-    /// The active tab's row selected, and those ⌘-clicked with it, which
+    /// The active tab's row selected, and those ⌘- or ⇧-clicked with it, which
     /// don't offer to go back to their saved page
     private func applySelection(to cell: SidebarTabRowView, itemID: UUID, activeID: UUID?) {
         let isActive = activeID == itemID
@@ -1724,6 +1730,13 @@ final class SidebarRowsView: NSView {
             toggleExtraSelection(id)
             return
         }
+        // ⇧-click: the tabs from the anchor to this one join the selection
+        if event.modifierFlags.contains(.shift), let id = selectableItemID(for: key) {
+            dragMouseDownKey = nil
+            lastClickKey = nil
+            selectRange(to: id)
+            return
+        }
 
         // Capture for drag detection in mouseDragged.
         dragMouseDownLocation = pt
@@ -1790,8 +1803,46 @@ final class SidebarRowsView: NSView {
         guard let manager = sidebarManager, previewedSpace == nil, id != manager.selectedItem else { return }
         if manager.extraSelectedItems.contains(id) {
             manager.extraSelectedItems.remove(id)
+            if selectionAnchorID == id { selectionAnchorID = nil }
         } else {
             manager.extraSelectedItems.insert(id)
+            selectionAnchorID = id
+        }
+        lastRangeIDs = []
+    }
+
+    /// ⇧-clicked: every tab row from the anchor to this one, both included,
+    /// joins the selection, in place of the tabs the last ⇧-click from the
+    /// same anchor selected; those ⌘-clicked stay. Tabs in closed folders
+    /// have no row and aren't in it. With no anchor row, the tab joins the
+    /// selection alone, as a ⌘-click's does.
+    private func selectRange(to id: UUID) {
+        guard let manager = sidebarManager, previewedSpace == nil else { return }
+        reloadIfNeeded()
+        let activeID = manager.selectedItem
+        if let anchor = selectionAnchorID, anchor != activeID, !manager.extraSelectedItems.contains(anchor) {
+            // Let go of since (another tab shown, a menu outside the selection)
+            selectionAnchorID = nil
+            lastRangeIDs = []
+        }
+        let ids = rows.compactMap { selectableItemID(for: $0.key) }
+        guard let anchor = selectionAnchorID ?? activeID,
+              let from = ids.firstIndex(of: anchor),
+              let to = ids.firstIndex(of: id) else {
+            if id != activeID, !manager.extraSelectedItems.contains(id) {
+                manager.extraSelectedItems.insert(id)
+                selectionAnchorID = id
+                lastRangeIDs = []
+            }
+            return
+        }
+        var range = Set(ids[min(from, to)...max(from, to)])
+        if let activeID { range.remove(activeID) }
+        let selection = manager.extraSelectedItems.subtracting(lastRangeIDs).union(range)
+        selectionAnchorID = anchor
+        lastRangeIDs = range
+        if selection != manager.extraSelectedItems {
+            manager.extraSelectedItems = selection
         }
     }
 
