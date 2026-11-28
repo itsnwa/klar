@@ -41,11 +41,10 @@ struct ContentView: View {
                     }
                     .zIndex(1500)
 
-                // Centered on the page, or in the empty pane it's picking for
+                // Centered on the page, or in a split view's focused pane
                 CommandPalettePlacement(
                     state: paletteState,
                     area: session.paletteArea,
-                    paneTabID: tabManager.paneBeingFilled,
                     splitViews: tabManager.splitViews
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

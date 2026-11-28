@@ -1055,12 +1055,6 @@ class TabManager: ObservableObject {
         paneToFill != nil
     }
 
-    /// The tab of the empty pane the command palette is picking for, which
-    /// it shows in (`CommandPalettePlacement`)
-    var paneBeingFilled: UUID? {
-        paneToFill
-    }
-
     func openCommandPaletteForNavigation() {
         requestCommandPalette(newTab: false)
     }
@@ -2091,6 +2085,7 @@ class TabManager: ObservableObject {
     func focusPane(_ tabID: UUID) {
         guard tabID != activeTabId, splitViews.isVisible(tabID),
               let tab = tabs.first(where: { $0.id == tabID }) else { return }
+        closePaletteForAnotherPane()
         // The click gives its page the keyboard
         activatePane(tab, focusingPage: false)
     }
@@ -2100,7 +2095,18 @@ class TabManager: ObservableObject {
     func focusPane(toward edge: SplitEdge) {
         guard let activeTabId, let tabID = splitViews.pane(beside: activeTabId, toward: edge),
               let tab = tabs.first(where: { $0.id == tabID }) else { return }
+        closePaletteForAnotherPane()
         activatePane(tab, focusingPage: true)
+    }
+
+    /// The command palette shows in the pane it was opened in, and goes away
+    /// as another pane takes the focus. Before it does: an empty pane the
+    /// palette was picking for stays empty, rather than taking the tab of
+    /// the pane focused now as its pick (`fillPaneFromPalette`).
+    private func closePaletteForAnotherPane() {
+        if showCommandPalette {
+            showCommandPalette = false
+        }
     }
 
     /// Makes a pane's tab the active one, as switchToTab does, but leaving

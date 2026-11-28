@@ -760,10 +760,11 @@ extension EnvironmentValues {
 
 /// Where the command palette goes in its window (`CommandPalettePlacement`):
 /// the page's area, set by `BrowserWindowLayoutView` as it lays the page out
-/// (every frame of the sidebar sliding, the window resizing), and each empty
-/// split pane's, which the palette shows in while it picks what goes there
-/// (reported by the pane, every frame of it opening). One per window, on its
-/// session; only the placement reads it, while the palette shows.
+/// (every frame of the sidebar sliding, the window resizing), and the
+/// focused pane's while a split view shows, which the palette shows in
+/// (reported by the panes' layout, every frame of a pane opening or moving).
+/// One per window, on its session; only the placement reads it, while the
+/// palette shows.
 @Observable
 final class CommandPaletteArea {
     /// The page area's coordinate space: its hosting view's, from its top
@@ -772,8 +773,9 @@ final class CommandPaletteArea {
 
     /// The page's hosting view, in the window's SwiftUI coordinates
     private(set) var contentFrame: CGRect = .zero
-    /// Each empty pane on screen, by its tab, in the page area's coordinates
-    private(set) var emptyPaneFrames: [UUID: CGRect] = [:]
+    /// The focused pane of the split view on screen, in the page area's
+    /// coordinates; nil without one
+    private(set) var focusedPaneFrame: CGRect?
 
     /// The frames reported, applied on the next turn of the main queue: they
     /// come in the middle of laying out (a hosting view's frame being set,
@@ -781,7 +783,8 @@ final class CommandPaletteArea {
     /// then would invalidate a view while SwiftUI is updating, which can
     /// crash it.
     @ObservationIgnored private var pendingContentFrame: CGRect?
-    @ObservationIgnored private var pendingPaneFrames: [UUID: CGRect?] = [:]
+    @ObservationIgnored private var pendingFocusedPaneFrame: CGRect?
+    @ObservationIgnored private var hasPendingFocusedPaneFrame = false
     @ObservationIgnored private var isApplyScheduled = false
 
     func setContentFrame(_ frame: CGRect) {
@@ -789,8 +792,9 @@ final class CommandPaletteArea {
         scheduleApply()
     }
 
-    func setEmptyPaneFrame(_ frame: CGRect?, for tabID: UUID) {
-        pendingPaneFrames[tabID] = .some(frame)
+    func setFocusedPaneFrame(_ frame: CGRect?) {
+        pendingFocusedPaneFrame = frame
+        hasPendingFocusedPaneFrame = true
         scheduleApply()
     }
 
@@ -810,27 +814,28 @@ final class CommandPaletteArea {
                 contentFrame = frame
             }
         }
-        let paneFrames = pendingPaneFrames
-        pendingPaneFrames = [:]
-        for (tabID, frame) in paneFrames where emptyPaneFrames[tabID] != frame {
-            emptyPaneFrames[tabID] = frame
+        if hasPendingFocusedPaneFrame {
+            hasPendingFocusedPaneFrame = false
+            if focusedPaneFrame != pendingFocusedPaneFrame {
+                focusedPaneFrame = pendingFocusedPaneFrame
+            }
         }
     }
 }
 
-/// Puts the command palette in the middle of the page, or of the empty pane
-/// it's picking for, in its compact style there. Its top is where the
-/// palette at its full height would be centered, so the field stays put as
-/// rows come and go; in a short pane the list is shorter.
+/// Puts the command palette in the middle of the page or, while a split
+/// view shows, of its focused pane (an empty one it's picking for after ⌘D,
+/// or the page ⌘T, ⌘L or ⌘K was pressed in), in its compact style there.
+/// Its top is where the palette at its full height would be centered, so
+/// the field stays put as rows come and go; in a short pane the list is
+/// shorter.
 ///
 /// Doesn't observe the palette's state, only where it goes: each keystroke
 /// re-runs the palette alone, each frame of the page or pane moving this.
 struct CommandPalettePlacement: View {
     let state: CommandPaletteState
     let area: CommandPaletteArea
-    /// The empty pane's tab the palette is picking for
-    let paneTabID: UUID?
-    /// Whose panes moving it waits for, in a pane
+    /// Whether a split view shows, and whose panes moving it waits for
     let splitViews: SplitViewManager
 
     /// From the edges of the page or pane
@@ -843,9 +848,11 @@ struct CommandPalettePlacement: View {
     var body: some View {
         let margin = Self.margin
         let content = area.contentFrame
-        let paneFrame = paneTabID.flatMap { area.emptyPaneFrames[$0] }
+        let isInPane = splitViews.shownSplitID != nil
+        // A pane opening starts with no width; nothing until it's laid out
+        let paneFrame = isInPane ? area.focusedPaneFrame.flatMap { $0.isEmpty ? nil : $0 } : nil
         let frame = paneFrame.map { $0.offsetBy(dx: content.minX, dy: content.minY) } ?? content
-        let style: CommandPalette.Style = paneFrame != nil ? .compact : .regular
+        let style: CommandPalette.Style = isInPane ? .compact : .regular
         // The divider's point between the field and the list
         let roomForList = frame.height - 2 * margin - style.fieldHeight - 1
         let roomInPage = content.height - 2 * margin - style.fieldHeight - 1
@@ -859,7 +866,7 @@ struct CommandPalettePlacement: View {
 
         // In a pane, it shows once the pane has opened (or moved) into
         // place. It's there meanwhile, unseen, so typing goes to it.
-        let isWaiting = paneTabID != nil && (paneFrame == nil || splitViews.isMovingPanes)
+        let isWaiting = isInPane && (paneFrame == nil || splitViews.isMovingPanes)
 
         // Offset, not padded: where it is never counts towards the window's
         // size, which grew to fit a palette reaching past its edge

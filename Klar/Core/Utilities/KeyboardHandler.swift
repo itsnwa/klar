@@ -154,7 +154,11 @@ class KeyboardHandler {
         // Check if command palette is open and we need to handle navigation
         if tabManager.showCommandPalette {
             switch keyCode {
-            case 126, 125, 36, 53: // Up, Down, Return, Escape
+            case 126, 125: // Up, Down
+                // ⌃⌘↑ and ⌃⌘↓ are the menu's, focusing the pane above or
+                // below (which puts the palette away), as ⌃⌘← and ⌃⌘→ are
+                return modifiers.subtracting([.function, .numericPad]) != [.control, .command]
+            case 36, 53: // Return, Escape
                 return true
             default:
                 break

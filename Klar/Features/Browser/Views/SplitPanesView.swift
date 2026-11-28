@@ -21,6 +21,8 @@ struct SplitPanesView: View {
     let canLoadPages: Bool
     let isInteractionEnabled: Bool
     @Environment(\.splitPaneCornerRadius) private var cornerRadius
+    /// Where the command palette goes: the focused pane's frame is reported to it
+    @Environment(CommandPaletteArea.self) private var paletteArea: CommandPaletteArea?
     @State private var layoutState = SplitPanesLayoutState()
 
     private var activeTabID: UUID? { tabManager.activeTabId }
@@ -96,9 +98,19 @@ struct SplitPanesView: View {
                         .layoutValue(key: SplitPaneRole.self, value: .divider(divider))
                 }
                 // Where the ring around the active pane goes, which is drawn
-                // outside the content area's clip (`SplitFocusRing`)
+                // outside the content area's clip (`SplitFocusRing`), and
+                // the command palette shows (`CommandPalettePlacement`),
+                // following the pane as it opens or moves
                 Color.clear
                     .anchorPreference(key: SplitFocusedPaneKey.self, value: .bounds) { $0 }
+                    .onGeometryChange(for: CGRect.self) {
+                        $0.frame(in: .named(CommandPaletteArea.coordinateSpace))
+                    } action: { frame in
+                        paletteArea?.setFocusedPaneFrame(frame)
+                    }
+                    .onDisappear {
+                        paletteArea?.setFocusedPaneFrame(nil)
+                    }
                     .layoutValue(key: SplitPaneRole.self, value: .focusRing)
             }
 
@@ -401,22 +413,11 @@ private struct EmptyPane: View {
     let tabManager: TabManager
     let cornerRadius: CGFloat
     let showsPaneControls: Bool
-    @Environment(CommandPaletteArea.self) private var paletteArea: CommandPaletteArea?
 
     var body: some View {
         EmptyPaneContent(cornerRadius: cornerRadius)
             .overlay {
                 EmptyPaneTarget(tabID: tabID, tabManager: tabManager, showsPaneControls: showsPaneControls)
-            }
-            // The command palette picking what goes in it shows in it, and
-            // follows it as it opens
-            .onGeometryChange(for: CGRect.self) {
-                $0.frame(in: .named(CommandPaletteArea.coordinateSpace))
-            } action: { frame in
-                paletteArea?.setEmptyPaneFrame(frame, for: tabID)
-            }
-            .onDisappear {
-                paletteArea?.setEmptyPaneFrame(nil, for: tabID)
             }
     }
 }
