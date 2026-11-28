@@ -72,6 +72,8 @@ final class BrowserWindowSession {
     let nativeWindowButtons = NativeWindowButtons()
     let floatingSidebarManager = FloatingSidebarManager()
     let toolbarManager = ToolbarManager()
+    /// Where the command palette goes: the page's area or an empty pane
+    let paletteArea = CommandPaletteArea()
 
     /// The window showing it, while one does
     private(set) weak var window: NSWindow?

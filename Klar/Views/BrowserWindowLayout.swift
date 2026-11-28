@@ -18,6 +18,7 @@ extension View {
             .environmentObject(session.nativeWindowButtons)
             .environmentObject(session.floatingSidebarManager)
             .environmentObject(session.toolbarManager)
+            .environment(session.paletteArea)
             .focusEffectDisabled()
     }
 }
@@ -257,6 +258,17 @@ final class BrowserWindowLayoutView: NSView, CAAnimationDelegate {
         let contentFrame = NSRect(x: leading, y: 0, width: max(bounds.width - leading, 0), height: bounds.height)
         if contentHost.frame != contentFrame {
             contentHost.frame = contentFrame
+        }
+        // For the command palette, in the window's SwiftUI coordinates (top
+        // left). Only its placement reads it, while it shows.
+        let paletteFrame = CGRect(
+            x: contentFrame.minX,
+            y: bounds.height - contentFrame.maxY,
+            width: contentFrame.width,
+            height: contentFrame.height
+        )
+        if session.paletteArea.contentFrame != paletteFrame {
+            session.paletteArea.setContentFrame(paletteFrame)
         }
     }
 

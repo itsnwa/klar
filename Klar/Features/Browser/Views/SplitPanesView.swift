@@ -401,11 +401,22 @@ private struct EmptyPane: View {
     let tabManager: TabManager
     let cornerRadius: CGFloat
     let showsPaneControls: Bool
+    @Environment(CommandPaletteArea.self) private var paletteArea: CommandPaletteArea?
 
     var body: some View {
         EmptyPaneContent(cornerRadius: cornerRadius)
             .overlay {
                 EmptyPaneTarget(tabID: tabID, tabManager: tabManager, showsPaneControls: showsPaneControls)
+            }
+            // The command palette picking what goes in it shows in it, and
+            // follows it as it opens
+            .onGeometryChange(for: CGRect.self) {
+                $0.frame(in: .named(CommandPaletteArea.coordinateSpace))
+            } action: { frame in
+                paletteArea?.setEmptyPaneFrame(frame, for: tabID)
+            }
+            .onDisappear {
+                paletteArea?.setEmptyPaneFrame(nil, for: tabID)
             }
     }
 }

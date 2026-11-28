@@ -8,11 +8,13 @@ struct CommandPaletteRow<Content: View>: View {
     @ViewBuilder let content: () -> Content
     
     @State private var isHovering: Bool = false
-    
+    /// Less room around the row in the palette's compact style
+    @Environment(\.commandPaletteIsCompact) private var isCompact
+
     var body: some View {
         content()
-            .padding(.horizontal, 8)
-            .padding(.vertical, 8)
+            .padding(.horizontal, isCompact ? 6 : 8)
+            .padding(.vertical, isCompact ? 6 : 8)
             .background(
                 RoundedRectangle(cornerRadius: 8)
                     .fill(selectionBackgroundColor)

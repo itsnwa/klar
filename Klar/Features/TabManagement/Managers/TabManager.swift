@@ -576,6 +576,7 @@ class TabManager: ObservableObject {
 
         // Out of its split view, the pane beside it taking over
         emptyPaneTabIDs.remove(tab.id)
+        paneWillGo(tab.id)
         leaveSplitView(tab.id)
         
         // Check if this is a saved tab that should be unloaded instead of closed
@@ -1028,6 +1029,10 @@ class TabManager: ObservableObject {
             NSSound.beep()
             return
         }
+        // The palette open for an empty pane (this one, split again) leaves
+        // it empty: the new pane isn't what goes in it. It opens again below
+        // for the new pane.
+        paneToFill = nil
         // Active once it's in the split: the panes' layout can see the
         // window between the two, and would open the split from there, the
         // empty tab shown alone over the whole page
@@ -1048,6 +1053,12 @@ class TabManager: ObservableObject {
     /// Whether the command palette is picking what goes in an empty pane
     var isPickingSplitPane: Bool {
         paneToFill != nil
+    }
+
+    /// The tab of the empty pane the command palette is picking for, which
+    /// it shows in (`CommandPalettePlacement`)
+    var paneBeingFilled: UUID? {
+        paneToFill
     }
 
     func openCommandPaletteForNavigation() {
@@ -2047,6 +2058,15 @@ class TabManager: ObservableObject {
         fill(emptyPane: pane, with: activeTabId)
     }
 
+    /// The command palette picking what goes in an empty pane closes with
+    /// the pane (its close button, ⌘W, its split view closed), rather than
+    /// staying open over the whole page. Before the pane beside it takes
+    /// over, so that one gets the keyboard.
+    private func paneWillGo(_ tabID: UUID) {
+        guard tabID == paneToFill else { return }
+        showCommandPalette = false
+    }
+
     /// A tab takes an empty pane's place, and the pane's own tab closes
     private func fill(emptyPane paneTabID: UUID, with tabID: UUID) {
         splitViews.replace(paneTabID, with: tabID)
@@ -2107,6 +2127,7 @@ class TabManager: ObservableObject {
     /// view, and if it was the active tab, the pane beside it takes over
     func leaveSplitView(_ tabID: UUID) {
         guard splitViews.contains(tabID) else { return }
+        paneWillGo(tabID)
         let neighbor = tabID == activeTabId ? splitViews.neighbor(of: tabID) : nil
         // What its pane shows as it closes, if the tab is closing
         let closedLook: SplitViewManager.LeavingPane = tabs.first { $0.id == tabID }

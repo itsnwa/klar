@@ -36,6 +36,10 @@ struct CommandPalette: View {
     @EnvironmentObject var tabManager: TabManager
     /// Owned by ContentView: it outlives each open, along with its tab index.
     @ObservedObject var state: CommandPaletteState
+    /// Regular over the page, compact in an empty split pane
+    var style: Style = .regular
+    /// The list's height at most: the style's, or less in a short pane
+    var listMaxHeight: CGFloat = Style.regular.listMaxHeight
     @StateObject private var settingsManager = TOMLSettingsManager.shared
     @FocusState private var isTextFieldFocused: Bool
     @State private var lastScrollDirection: String? = nil
@@ -53,29 +57,29 @@ struct CommandPalette: View {
             HStack(spacing: 0) {
               if case .tabActions = state.mode {
                 Image(systemName: "command")
-                  .font(.system(size: 16, weight: .medium))
+                  .font(.system(size: style.iconSize, weight: .medium))
                   .foregroundColor(.primary.opacity(0.7))
               } else if case .subview(let sv) = state.mode {
                 Image(systemName: leadingIconName(for: sv.id))
-                  .font(.system(size: 16, weight: .medium))
+                  .font(.system(size: style.iconSize, weight: .medium))
                   .foregroundColor(.primary.opacity(0.7))
               } else if state.isInPrefixMode, let shortcut = state.activeShortcut {
                 // Show the site's icon when in prefix mode
-                SiteShortcutIcon(shortcut: shortcut, size: 22)
+                SiteShortcutIcon(shortcut: shortcut, size: style.iconFrame)
               } else if tabManager.isNewTabMode && tabManager.isNewTabPrivate {
                 Image(systemName: "sunglasses.fill")
-                  .font(.system(size: 14, weight: .medium))
+                  .font(.system(size: style.iconSize - 2, weight: .medium))
                   .foregroundColor(.primary.opacity(0.7))
                   .help("New private tab")
               } else {
                 // Show search icon when not in prefix mode
                 Image(systemName: "magnifyingglass")
-                  .font(.system(size: 16, weight: .medium))
+                  .font(.system(size: style.iconSize, weight: .medium))
                   .foregroundColor(.primary.opacity(0.6))
               }
             }
-            .frame(width: 22, height: 22)
-            
+            .frame(width: style.iconFrame, height: style.iconFrame)
+
             CustomTextField(
               text: Binding(
                 get: { state.displayText },
@@ -84,6 +88,7 @@ struct CommandPalette: View {
                 }
               ),
               placeholder: state.placeholderText,
+              fontSize: style.fontSize,
               isFocused: $isTextFieldFocused,
               notificationScope: tabManager,
               onSubmit: {
@@ -125,7 +130,7 @@ struct CommandPalette: View {
                 state.selectedTabIndex = -1
               }
             )
-            .frame(maxWidth: .infinity, minHeight: 22)
+            .frame(maxWidth: .infinity, minHeight: style.iconFrame)
           }
           .overlay(alignment: .leading) {
             // Large glowing background positioned behind everything
@@ -136,8 +141,8 @@ struct CommandPalette: View {
               .offset(x: -16)
               .opacity(tabManager.isNewTabMode && state.isInPrefixMode ? 1.0 : 0.0)
           }
-          .padding(.horizontal, 16)
-          .padding(.vertical, 18)
+          .padding(.horizontal, style.fieldHorizontalPadding)
+          .padding(.vertical, style.fieldVerticalPadding)
           
           // Breadcrumb (subview drill-down)
           if case .subview(let sv) = state.mode, sv.frames.count > 1 {
@@ -166,10 +171,10 @@ struct CommandPalette: View {
                   // Bottom padding spacer
                   Color.clear.frame(height: 8).id("bottom-spacer")
                 }
-                .padding(.horizontal, 8)
+                .padding(.horizontal, style.listHorizontalPadding)
               }
               .scrollIndicators(.hidden)
-              .frame(maxHeight: 300)
+              .frame(maxHeight: listMaxHeight)
               .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
                 listGeometry.height = height
               }
@@ -192,10 +197,11 @@ struct CommandPalette: View {
         .onChange(of: state.userTypedText) { _, newValue in
           state.handleSearchTextChange(newValue)
         }
-        .frame(maxWidth: 600)
+        .environment(\.commandPaletteIsCompact, style.isCompact)
+        .frame(maxWidth: style.maxWidth)
         .fixedSize(horizontal: false, vertical: true)
-        .spaceGlass(in: RoundedRectangle(cornerRadius: 16))
-        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .spaceGlass(in: RoundedRectangle(cornerRadius: style.cornerRadius))
+        .clipShape(RoundedRectangle(cornerRadius: style.cornerRadius))
         .onAppear {
           // Set up the command palette when it appears (since it's conditionally rendered)
           paletteSession = state.open()
@@ -690,5 +696,179 @@ struct CommandPalette: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
             lastScrollDirection = nil
         }
+    }
+}
+
+// MARK: - Style
+
+extension CommandPalette {
+    /// The palette's measures: regular over the page, compact in an empty
+    /// split pane, which has less room and is one page among others
+    struct Style {
+        let isCompact: Bool
+        let maxWidth: CGFloat
+        let fontSize: CGFloat
+        let iconSize: CGFloat
+        /// The leading icon's frame, which sets the field's height
+        let iconFrame: CGFloat
+        let fieldHorizontalPadding: CGFloat
+        let fieldVerticalPadding: CGFloat
+        let listHorizontalPadding: CGFloat
+        let listMaxHeight: CGFloat
+        let cornerRadius: CGFloat
+
+        static let regular = Style(
+            isCompact: false,
+            maxWidth: 600,
+            fontSize: 16,
+            iconSize: 16,
+            iconFrame: 22,
+            fieldHorizontalPadding: 16,
+            fieldVerticalPadding: 18,
+            listHorizontalPadding: 8,
+            listMaxHeight: 300,
+            cornerRadius: 16
+        )
+
+        static let compact = Style(
+            isCompact: true,
+            maxWidth: 460,
+            fontSize: 14,
+            iconSize: 14,
+            iconFrame: 18,
+            fieldHorizontalPadding: 12,
+            fieldVerticalPadding: 12,
+            listHorizontalPadding: 6,
+            listMaxHeight: 240,
+            cornerRadius: 12
+        )
+
+        /// The field's height, with its padding
+        var fieldHeight: CGFloat {
+            iconFrame + 2 * fieldVerticalPadding
+        }
+    }
+}
+
+extension EnvironmentValues {
+    /// The palette is in its compact style (`CommandPalette.Style.compact`):
+    /// its rows take less room
+    @Entry var commandPaletteIsCompact = false
+}
+
+// MARK: - Placement
+
+/// Where the command palette goes in its window (`CommandPalettePlacement`):
+/// the page's area, set by `BrowserWindowLayoutView` as it lays the page out
+/// (every frame of the sidebar sliding, the window resizing), and each empty
+/// split pane's, which the palette shows in while it picks what goes there
+/// (reported by the pane, every frame of it opening). One per window, on its
+/// session; only the placement reads it, while the palette shows.
+@Observable
+final class CommandPaletteArea {
+    /// The page area's coordinate space: its hosting view's, from its top
+    /// left (`BrowserContentArea`)
+    nonisolated static let coordinateSpace = "CommandPaletteArea.page"
+
+    /// The page's hosting view, in the window's SwiftUI coordinates
+    private(set) var contentFrame: CGRect = .zero
+    /// Each empty pane on screen, by its tab, in the page area's coordinates
+    private(set) var emptyPaneFrames: [UUID: CGRect] = [:]
+
+    /// The frames reported, applied on the next turn of the main queue: they
+    /// come in the middle of laying out (a hosting view's frame being set,
+    /// a geometry change), and changing what the palette's placement reads
+    /// then would invalidate a view while SwiftUI is updating, which can
+    /// crash it.
+    @ObservationIgnored private var pendingContentFrame: CGRect?
+    @ObservationIgnored private var pendingPaneFrames: [UUID: CGRect?] = [:]
+    @ObservationIgnored private var isApplyScheduled = false
+
+    func setContentFrame(_ frame: CGRect) {
+        pendingContentFrame = frame
+        scheduleApply()
+    }
+
+    func setEmptyPaneFrame(_ frame: CGRect?, for tabID: UUID) {
+        pendingPaneFrames[tabID] = .some(frame)
+        scheduleApply()
+    }
+
+    private func scheduleApply() {
+        guard !isApplyScheduled else { return }
+        isApplyScheduled = true
+        DispatchQueue.main.async { [weak self] in
+            self?.applyPendingFrames()
+        }
+    }
+
+    private func applyPendingFrames() {
+        isApplyScheduled = false
+        if let frame = pendingContentFrame {
+            pendingContentFrame = nil
+            if contentFrame != frame {
+                contentFrame = frame
+            }
+        }
+        let paneFrames = pendingPaneFrames
+        pendingPaneFrames = [:]
+        for (tabID, frame) in paneFrames where emptyPaneFrames[tabID] != frame {
+            emptyPaneFrames[tabID] = frame
+        }
+    }
+}
+
+/// Puts the command palette in the middle of the page, or of the empty pane
+/// it's picking for, in its compact style there. Its top is where the
+/// palette at its full height would be centered, so the field stays put as
+/// rows come and go; in a short pane the list is shorter.
+///
+/// Doesn't observe the palette's state, only where it goes: each keystroke
+/// re-runs the palette alone, each frame of the page or pane moving this.
+struct CommandPalettePlacement: View {
+    let state: CommandPaletteState
+    let area: CommandPaletteArea
+    /// The empty pane's tab the palette is picking for
+    let paneTabID: UUID?
+    /// Whose panes moving it waits for, in a pane
+    let splitViews: SplitViewManager
+
+    /// From the edges of the page or pane
+    private static let margin: CGFloat = 16
+    /// Its width at least, however narrow the pane (one opening from none)
+    private static let minimumWidth: CGFloat = 280
+    /// The list's height at least, however short the pane
+    private static let minimumListHeight: CGFloat = 120
+
+    var body: some View {
+        let margin = Self.margin
+        let content = area.contentFrame
+        let paneFrame = paneTabID.flatMap { area.emptyPaneFrames[$0] }
+        let frame = paneFrame.map { $0.offsetBy(dx: content.minX, dy: content.minY) } ?? content
+        let style: CommandPalette.Style = paneFrame != nil ? .compact : .regular
+        // The divider's point between the field and the list
+        let roomForList = frame.height - 2 * margin - style.fieldHeight - 1
+        let roomInPage = content.height - 2 * margin - style.fieldHeight - 1
+        let listMaxHeight = max(min(style.listMaxHeight, max(roomForList, Self.minimumListHeight), roomInPage), 0)
+        let fullHeight = style.fieldHeight + 1 + listMaxHeight
+        // In the page, however narrow or short the pane: a pane opening
+        // grows from no width at the window's edge
+        let width = max(min(style.maxWidth, max(frame.width - 2 * margin, Self.minimumWidth), content.width - 2 * margin), 0)
+        let x = max(min(frame.midX - width / 2, content.maxX - margin - width), content.minX + margin)
+        let y = max(min(frame.minY + max(margin, (frame.height - fullHeight) / 2), content.maxY - margin - fullHeight), content.minY + margin)
+
+        // In a pane, it shows once the pane has opened (or moved) into
+        // place. It's there meanwhile, unseen, so typing goes to it.
+        let isWaiting = paneTabID != nil && (paneFrame == nil || splitViews.isMovingPanes)
+
+        // Offset, not padded: where it is never counts towards the window's
+        // size, which grew to fit a palette reaching past its edge
+        CommandPalette(state: state, style: style, listMaxHeight: listMaxHeight)
+            .frame(width: width)
+            .offset(x: x.rounded(), y: y.rounded())
+            .animation(.easeOut(duration: 0.15)) {
+                $0.opacity(isWaiting ? 0 : 1)
+            }
+            .allowsHitTesting(!isWaiting)
     }
 }

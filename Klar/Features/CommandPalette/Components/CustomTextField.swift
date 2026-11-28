@@ -5,6 +5,8 @@ import AppKit
 struct CustomTextField: NSViewRepresentable {
     @Binding var text: String
     let placeholder: String
+    /// The text's size: smaller in the palette's compact style
+    let fontSize: CGFloat
     @FocusState.Binding var isFocused: Bool
     let onSubmit: () -> Void
     let onChange: ((String) -> Void)?
@@ -14,9 +16,10 @@ struct CustomTextField: NSViewRepresentable {
     /// take them
     let notificationScope: AnyObject?
     
-    init(text: Binding<String>, placeholder: String, isFocused: FocusState<Bool>.Binding, notificationScope: AnyObject? = nil, onSubmit: @escaping () -> Void, onChange: ((String) -> Void)? = nil, onBackspaceWithSelection: (() -> Void)? = nil) {
+    init(text: Binding<String>, placeholder: String, fontSize: CGFloat = 16, isFocused: FocusState<Bool>.Binding, notificationScope: AnyObject? = nil, onSubmit: @escaping () -> Void, onChange: ((String) -> Void)? = nil, onBackspaceWithSelection: (() -> Void)? = nil) {
         self._text = text
         self.placeholder = placeholder
+        self.fontSize = fontSize
         self._isFocused = isFocused
         self.notificationScope = notificationScope
         self.onSubmit = onSubmit
@@ -30,7 +33,7 @@ struct CustomTextField: NSViewRepresentable {
         textField.placeholderString = placeholder
         textField.isBordered = false
         textField.backgroundColor = NSColor.clear
-        textField.font = NSFont.systemFont(ofSize: 16)
+        textField.font = NSFont.systemFont(ofSize: fontSize)
         textField.textColor = NSColor.labelColor
         textField.focusRingType = .none
         textField.drawsBackground = false
@@ -81,7 +84,7 @@ struct CustomTextField: NSViewRepresentable {
            placeholderCell.placeholderAttributedString?.string != placeholder {
             let placeholderAttributes: [NSAttributedString.Key: Any] = [
               .foregroundColor: NSColor.secondaryLabelColor,
-              .font: NSFont.systemFont(ofSize: 16)
+              .font: NSFont.systemFont(ofSize: fontSize)
             ]
             placeholderCell.placeholderAttributedString = NSAttributedString(
                 string: placeholder,
@@ -141,7 +144,7 @@ struct CustomTextField: NSViewRepresentable {
                 textView.insertionPointColor = NSColor.textColor
                 textView.typingAttributes = [
                     .foregroundColor: NSColor.labelColor,
-                    .font: NSFont.systemFont(ofSize: 16)
+                    .font: NSFont.systemFont(ofSize: self.parent.fontSize)
                 ]
             }
         }

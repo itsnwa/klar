@@ -26,8 +26,11 @@ struct ContentView: View {
             // The sidebar and the page
             BrowserWindowLayout(session: session)
 
-            // Command palette - only render when overlay is active to prevent ghost views
-            if showOverlay, let paletteState = paletteState {
+            // Command palette - only render when overlay is active to prevent ghost views.
+            // Gone in the same update as it closes: `showOverlay` follows a
+            // moment later (onChange), and meanwhile the palette, its empty
+            // pane already forgotten, drew over the whole page.
+            if showOverlay, tabManager.showCommandPalette, let paletteState = paletteState {
                 // Transparent click-capture layer for click-outside-to-close functionality
                 Color.clear
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -38,18 +41,14 @@ struct ContentView: View {
                     }
                     .zIndex(1500)
 
-                VStack {
-                    HStack {
-                        Spacer()
-                        CommandPalette(state: paletteState)
-                        Spacer()
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.top, 120) // Top padding for breathing room
-
-                    Spacer() // Push content to top
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                // Centered on the page, or in the empty pane it's picking for
+                CommandPalettePlacement(
+                    state: paletteState,
+                    area: session.paletteArea,
+                    paneTabID: tabManager.paneBeingFilled,
+                    splitViews: tabManager.splitViews
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .allowsHitTesting(showOverlay) // Immediately disable hit testing when closing
                 // A new palette for each request, also one made while it's
                 // open (⌘K, ⌘T, ⌘L): it opens again in the mode asked for.
@@ -186,6 +185,9 @@ struct BrowserContentArea: View {
                 isFullScreen: windowState.isFullScreen
             ))
             .animation(.easeInOut(duration: 0.15), value: pageColor)
+            // The hosting view's own, which empty panes report their frames
+            // in for the command palette
+            .coordinateSpace(.named(CommandPaletteArea.coordinateSpace))
     }
 }
 
