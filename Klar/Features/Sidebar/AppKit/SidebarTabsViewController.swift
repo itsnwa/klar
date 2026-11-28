@@ -396,22 +396,34 @@ final class SidebarTabsViewController: NSViewController {
 // MARK: - Zooming out
 
 extension SidebarTabsViewController {
-    /// How much smaller the list gets zoomed all the way out.
-    private static let zoomedOutShrink: CGFloat = 0.1
-    /// How blurred it gets, in points.
-    private static let zoomedOutBlur: CGFloat = 12
-
     /// Whether the list takes drops: only while it's the level on screen.
     func setAcceptsDrops(_ acceptsDrops: Bool) {
         rowsView.acceptsDrops = acceptsDrops
     }
 
-    /// Zooms the list out and blurs it, by `amount` from 0 (as it is) to 1:
-    /// while pinching to the overview, or back. A transform and a filter on
-    /// its layer, so the rows aren't laid out again on every frame.
+    /// Zooms the list out and blurs it about its middle, by `amount` from 0
+    /// (as it is) to 1: while pinching to the overview, or back.
     func setZoomedOut(_ amount: CGFloat) {
-        guard amount != zoomedOutAmount, let layer = view.layer else { return }
+        guard amount != zoomedOutAmount else { return }
         zoomedOutAmount = amount
+        SidebarZoom.apply(amount, to: view, about: CGPoint(x: view.bounds.midX, y: view.bounds.midY))
+    }
+}
+
+/// How the space's page zooms out as a pinch goes to the overview, and in
+/// again: its tabs and pinned sites shrink about one point and blur. A
+/// transform and a filter on an AppKit view's layer, so what's in it isn't
+/// laid out again on every frame: SwiftUI's blur doesn't reach AppKit views.
+enum SidebarZoom {
+    /// How much smaller the page gets zoomed all the way out.
+    static let shrink: CGFloat = 0.1
+    /// How blurred it gets, in points.
+    static let blur: CGFloat = 12
+
+    /// Zooms `view`'s content out by `amount`, from 0 (as it is) to 1, about
+    /// `pivot`, a point in its bounds.
+    static func apply(_ amount: CGFloat, to view: NSView, about pivot: CGPoint) {
+        guard let layer = view.layer else { return }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
@@ -421,11 +433,12 @@ extension SidebarTabsViewController {
             layer.filters = nil
             return
         }
-        // About the middle: the transform's origin is the anchor point.
+        // The transform's origin is the anchor point. A layer-backed view's
+        // layer has its bounds, flipped along with it.
         let bounds = view.bounds
-        let pivotX = bounds.width * (0.5 - layer.anchorPoint.x)
-        let pivotY = bounds.height * (0.5 - layer.anchorPoint.y)
-        let scale = 1 - Self.zoomedOutShrink * amount
+        let pivotX = pivot.x - bounds.minX - bounds.width * layer.anchorPoint.x
+        let pivotY = pivot.y - bounds.minY - bounds.height * layer.anchorPoint.y
+        let scale = 1 - shrink * amount
         var transform = CATransform3DMakeTranslation(pivotX, pivotY, 0)
         transform = CATransform3DScale(transform, scale, scale, 1)
         transform = CATransform3DTranslate(transform, -pivotX, -pivotY, 0)
@@ -433,10 +446,10 @@ extension SidebarTabsViewController {
 
         // Core Animation's own blur (private)
         if let filterClass = NSClassFromString("CAFilter") as AnyObject?,
-           let blur = filterClass.perform(NSSelectorFromString("filterWithType:"), with: "gaussianBlur")?
+           let filter = filterClass.perform(NSSelectorFromString("filterWithType:"), with: "gaussianBlur")?
                .takeUnretainedValue() as? NSObject {
-            blur.setValue(Self.zoomedOutBlur * amount, forKey: "inputRadius")
-            layer.filters = [blur]
+            filter.setValue(blur * amount, forKey: "inputRadius")
+            layer.filters = [filter]
         }
     }
 }

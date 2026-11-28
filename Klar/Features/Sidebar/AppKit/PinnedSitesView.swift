@@ -126,6 +126,9 @@ final class PinnedSitesView: NSView {
     /// SwiftUI, it takes no clicks or drops meanwhile.
     var isShown = true
 
+    /// See `setZoomedOut(_:about:)`.
+    private var zoomedOutAmount: CGFloat = 0
+
     override var isFlipped: Bool { true }
 
     /// Every window's pinned sites
@@ -269,7 +272,7 @@ final class PinnedSitesView: NSView {
             CATransaction.begin()
             CATransaction.setCompletionBlock { [weak self] in
                 MainActor.assumeIsolated {
-                    self?.clipsToBounds = true
+                    self?.clipsToBounds = self?.zoomedOutAmount == 0
                     view.layer?.zPosition = 0
                 }
             }
@@ -350,6 +353,18 @@ final class PinnedSitesView: NSView {
     override func layout() {
         super.layout()
         layoutSlots()
+    }
+
+    /// Zooms the grid out and blurs it with the space's tabs, by `amount`
+    /// from 0 (as it is) to 1, about `pivot` (the tabs' middle, in this
+    /// view's bounds), so they shrink as one: while pinching to the
+    /// overview, or back. Not clipped meanwhile, so the blur fades out past
+    /// the grid's edge rather than stopping at it.
+    func setZoomedOut(_ amount: CGFloat, about pivot: CGPoint) {
+        guard amount != zoomedOutAmount else { return }
+        zoomedOutAmount = amount
+        clipsToBounds = amount == 0
+        SidebarZoom.apply(amount, to: self, about: pivot)
     }
 
     /// Puts the tiles and the drop's slot in place; animated, they slide
@@ -1082,6 +1097,11 @@ struct PinnedSitesSection: View {
     @ObservedObject var state: PinnedSitesState
     /// Off on the overview: no clicks or drops land on it.
     var isShown = true
+    /// How far zoomed out and blurred, from 0 to 1, while pinching.
+    var zoomedOut: CGFloat = 0
+    /// Where it zooms out about, down from the section's top: the tabs'
+    /// middle.
+    var zoomPivotY: CGFloat = 0
 
     nonisolated static let horizontalPadding: CGFloat = 6
 
@@ -1103,7 +1123,8 @@ struct PinnedSitesSection: View {
     var body: some View {
         let topPadding = Self.topPadding(count: state.count)
         // Animated by the grid as it changes
-        PinnedSitesBridge(state: state, count: state.count, isShown: isShown)
+        PinnedSitesBridge(state: state, count: state.count, isShown: isShown,
+                          zoomedOut: zoomedOut, zoomPivotY: zoomPivotY - topPadding)
             .padding(.top, topPadding)
             .padding(.horizontal, Self.horizontalPadding)
     }
@@ -1129,6 +1150,9 @@ private struct PinnedSitesBridge: NSViewRepresentable {
     let state: PinnedSitesState
     let count: Int
     let isShown: Bool
+    let zoomedOut: CGFloat
+    /// Down from the grid's top
+    let zoomPivotY: CGFloat
 
     func makeNSView(context: Context) -> PinnedSitesView {
         let view = PinnedSitesView(sidebarManager: sidebarManager, tabManager: tabManager, state: state)
@@ -1138,6 +1162,7 @@ private struct PinnedSitesBridge: NSViewRepresentable {
 
     func updateNSView(_ view: PinnedSitesView, context: Context) {
         view.isShown = isShown
+        view.setZoomedOut(zoomedOut, about: CGPoint(x: view.bounds.midX, y: zoomPivotY))
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView view: PinnedSitesView, context: Context) -> CGSize? {

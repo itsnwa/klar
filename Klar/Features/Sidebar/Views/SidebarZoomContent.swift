@@ -13,14 +13,15 @@ import AppKit
 /// goes to whichever end is nearer, or where it was heading. Swiping
 /// sideways moves between pages laid out left to right, the overview and
 /// then each space, following the fingers too. The overview button, the
-/// menu and the shortcuts cross-fade. The tabs zoom on their AppKit layer (`SidebarTabsViewController.setZoomedOut`):
-/// scaled by SwiftUI, their rows were laid out again on every frame and
-/// their text jumped, and SwiftUI's blur doesn't reach AppKit views. The
-/// lists, AppKit tables under a SwiftUI header, only fade.
+/// menu and the shortcuts cross-fade. The tabs and the pinned sites zoom
+/// on their AppKit layers (`SidebarZoom`), about the tabs' middle: scaled
+/// by SwiftUI, the rows were laid out again on every frame and their text
+/// jumped, and SwiftUI's blur doesn't reach AppKit views. The lists, AppKit
+/// tables under a SwiftUI header, only fade.
 ///
-/// The pinned sites are the space's and the lists', above them, not the
-/// overview's: they zoom out and fade with the tabs, and slide away with
-/// them to the overview, which has all of the sidebar under the URL bar.
+/// The pinned sites are the space's alone, above its tabs: they zoom out,
+/// blur and fade with the tabs, and slide away with them to the overview,
+/// which has all of the sidebar under the URL bar, as the lists do.
 struct SidebarZoomContent: View {
     @Environment(SidebarStateManager.self) var sidebarStateManager
     /// Not observed for its changes: read when a swipe starts or ends
@@ -32,6 +33,7 @@ struct SidebarZoomContent: View {
     /// another gesture starts first.
     @State private var settling: Settling?
     @State private var width: CGFloat = 0
+    @State private var height: CGFloat = 0
     @StateObject private var pinnedSites = PinnedSitesState()
 
     /// How far the fingers close (in total magnification) to zoom all the way out.
@@ -40,19 +42,17 @@ struct SidebarZoomContent: View {
     private static let pinchBlur: CGFloat = 12
     /// How far ahead a gesture is projected when let go, in seconds of its speed.
     private static let projection: CGFloat = 0.15
-    /// How much the pinned sites shrink zoomed all the way out, as the tabs do.
-    private static let pinnedSitesShrink: CGFloat = 0.1
 
     var body: some View {
         let level = sidebarStateManager.level
+        let zoomedOut = pinch.map { $0.base == .space ? $0.progress : 0 } ?? 0
         ZStack {
             VStack(spacing: 0) {
                 PinnedSitesSpace(count: pinnedSites.count) {}
                 ZStack {
                     // Kept at every level: building the rows of hundreds of saved
                     // tabs again on each zoom would cost more than hiding them.
-                    ZoomingTabs(zoomedOut: pinch.map { $0.base == .space ? $0.progress : 0 } ?? 0,
-                                acceptsDrops: level == .space)
+                    ZoomingTabs(zoomedOut: zoomedOut, acceptsDrops: level == .space)
                         .opacity(tabsOpacity)
                         .offset(x: swipe.flatMap { $0.offset(of: .space($0.activeSpaceID), width: width) } ?? 0)
                         .allowsHitTesting(level == .space && pinch == nil && swipe == nil)
@@ -79,27 +79,26 @@ struct SidebarZoomContent: View {
             }
 
             if case .list(let list) = level {
-                VStack(spacing: 0) {
-                    PinnedSitesSpace(count: pinnedSites.count) {}
-                    SidebarLibraryListView(list: list)
-                }
-                .id(list)
-                .opacity(pinch.map { 1 - $0.progress } ?? 1)
-                .transition(.opacity)
-                .zIndex(2)
+                SidebarLibraryListView(list: list)
+                    .id(list)
+                    .opacity(pinch.map { 1 - $0.progress } ?? 1)
+                    .transition(.opacity)
+                    .zIndex(2)
             }
         }
         .overlay {
             let opacity = pinnedSitesOpacity
-            PinnedSitesSection(state: pinnedSites, isShown: opacity > 0)
+            ZoomingPinnedSites(state: pinnedSites, isShown: opacity > 0,
+                               zoomedOut: zoomedOut, pivotY: tabsMiddle)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                // About the middle, as the tabs zoom
-                .scaleEffect(1 - Self.pinnedSitesShrink * (pinch?.progress ?? 0))
                 .opacity(opacity)
                 .offset(x: swipe.flatMap { pinnedSitesOffset(in: $0) } ?? 0)
         }
         .clipped()
-        .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { width = $0 }
+        .onGeometryChange(for: CGSize.self, of: { $0.size }) { size in
+            width = size.width
+            height = size.height
+        }
         .background(SidebarGestureMonitor(
             canSwipe: { pinch == nil && [SidebarLevel.space, .overview].contains(sidebarStateManager.level) },
             onPinch: handlePinch,
@@ -120,16 +119,17 @@ struct SidebarZoomContent: View {
 
     // MARK: Pinned sites
 
-    /// The pinned sites fade as a pinch zooms out to the overview, which
-    /// has none, and back in; a swipe moves them instead.
+    /// The pinned sites fade as a pinch zooms out from the space to the
+    /// overview, which has none, and back in; a swipe moves them instead.
+    /// The lists have none either.
     private var pinnedSitesOpacity: Double {
         if let pinch {
-            return 1 - pinch.progress
+            return pinch.base == .space ? 1 - pinch.progress : 0
         }
         if let swipe {
             return pinnedSitesOffset(in: swipe) == nil ? 0 : 1
         }
-        return sidebarStateManager.level == .overview ? 0 : 1
+        return sidebarStateManager.level == .space ? 1 : 0
     }
 
     /// Where a swipe has moved the pinned sites across: with the space's
@@ -140,6 +140,32 @@ struct SidebarZoomContent: View {
         guard pages.contains(.overview) else { return 0 }
         guard let spacePage = pages.first(where: { $0 != .overview }) else { return nil }
         return swipe.offset(of: spacePage, width: width)
+    }
+
+    /// The middle of the tabs, under the pinned sites, down from the top:
+    /// what the pinned sites zoom out about, as the tabs do, so the page
+    /// shrinks as one.
+    private var tabsMiddle: CGFloat {
+        let pinnedSitesHeight = PinnedSitesSection.height(count: pinnedSites.count, width: width)
+        return pinnedSitesHeight + (height - pinnedSitesHeight) / 2
+    }
+
+    /// The pinned sites, zoomed out and blurred with the tabs. Animatable,
+    /// as `ZoomingTabs` is.
+    private struct ZoomingPinnedSites: View, Animatable {
+        let state: PinnedSitesState
+        let isShown: Bool
+        var zoomedOut: CGFloat
+        let pivotY: CGFloat
+
+        var animatableData: CGFloat {
+            get { zoomedOut }
+            set { zoomedOut = newValue }
+        }
+
+        var body: some View {
+            PinnedSitesSection(state: state, isShown: isShown, zoomedOut: zoomedOut, zoomPivotY: pivotY)
+        }
     }
 
     // MARK: Pinch
