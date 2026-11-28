@@ -35,6 +35,82 @@ enum SidebarMotion {
     }
 }
 
+/// A sidebar row or pinned tile scaled down a little while it's held, and
+/// springing back as it's let go. Only once it's been held a moment
+/// (`delay`): tap to click posts the mouse down and up together, so a tap
+/// is let go of by then and doesn't dip. Drawn by an animation held on the
+/// view's layer, its `transform` itself left alone (AppKit's).
+@MainActor
+final class SidebarPress {
+    private static let delay: Duration = .milliseconds(50)
+    private static let animationKey = "press"
+
+    private let scale: CGFloat
+    private weak var view: NSView?
+    private var task: Task<Void, Never>?
+
+    init(scale: CGFloat) {
+        self.scale = scale
+    }
+
+    /// Scales the view `pressedView` gives down, if the button's still down
+    /// after `delay` (asked then, since a press can give its row another
+    /// view). Nil leaves it.
+    func begin(_ pressedView: @escaping @MainActor () -> NSView?) {
+        end(animated: false)
+        task = Task { [weak self] in
+            try? await Task.sleep(for: Self.delay)
+            guard let self, !Task.isCancelled else { return }
+            self.task = nil
+            guard NSEvent.pressedMouseButtons & 1 != 0, let view = pressedView(), let layer = view.layer else { return }
+            self.view = view
+            let spring = Self.spring(on: layer, to: self.scaled(layer), duration: 0.15, bounce: 0)
+            spring.fillMode = .forwards
+            spring.isRemovedOnCompletion = false
+            layer.add(spring, forKey: Self.animationKey)
+        }
+    }
+
+    /// Lets go: springs back to its size, or is at it at once (dragged,
+    /// its view taken away)
+    func end(animated: Bool) {
+        task?.cancel()
+        task = nil
+        guard let view else { return }
+        self.view = nil
+        guard let layer = view.layer else { return }
+        if animated {
+            layer.add(Self.spring(on: layer, to: CATransform3DIdentity, duration: 0.3, bounce: 0.3), forKey: Self.animationKey)
+        } else {
+            layer.removeAnimation(forKey: Self.animationKey)
+        }
+    }
+
+    func isPressing(_ view: NSView) -> Bool {
+        self.view === view
+    }
+
+    /// Scaled about the layer's center, whatever its anchor point
+    private func scaled(_ layer: CALayer) -> CATransform3D {
+        let dx = layer.bounds.width * (0.5 - layer.anchorPoint.x)
+        let dy = layer.bounds.height * (0.5 - layer.anchorPoint.y)
+        var transform = CATransform3DMakeTranslation(dx, dy, 0)
+        transform = CATransform3DScale(transform, scale, scale, 1)
+        return CATransform3DTranslate(transform, -dx, -dy, 0)
+    }
+
+    /// From where it is now
+    private static func spring(on layer: CALayer, to target: CATransform3D,
+                               duration: CFTimeInterval, bounce: CGFloat) -> CASpringAnimation {
+        let spring = CASpringAnimation(perceptualDuration: duration, bounce: bounce)
+        spring.keyPath = "transform"
+        spring.fromValue = NSValue(caTransform3D: layer.presentation()?.transform ?? layer.transform)
+        spring.toValue = NSValue(caTransform3D: target)
+        spring.duration = spring.settlingDuration
+        return spring
+    }
+}
+
 /// Custom NSView-based sidebar list. Replaces NSOutlineView entirely.
 ///
 /// Owns the entire sidebar's row hierarchy: collection header, organized
@@ -187,6 +263,8 @@ final class SidebarRowsView: NSView {
     /// for the drag that follows (`Lift.heldPeekTabID`), so the rows don't
     /// move up under the pointer.
     private var pressHeldPeekTabID: UUID?
+    /// The row held, scaled down a little
+    private let press = SidebarPress(scale: 0.99)
     /// The tab the layout shows peeking, in place of the selected one
     private var heldPeekTabID: UUID? {
         lift?.heldPeekTabID ?? pressHeldPeekTabID
@@ -1385,6 +1463,7 @@ final class SidebarRowsView: NSView {
         // header of the space switched to, whose key has that space's ID.
         // Taking it down now would leave an empty row.
         if rowViewsByKey.values.contains(where: { $0 === view }) { return }
+        if press.isPressing(view) { press.end(animated: false) }
         stopMotion(of: view)
         view.removeFromSuperview()
         view.alphaValue = 1
@@ -1763,6 +1842,10 @@ final class SidebarRowsView: NSView {
         }
         selectionBeforePress = nil
         pressHeldPeekTabID = nil
+        press.begin { [weak self] in
+            guard let self, !self.isDraggingItem, self.dragMouseDownKey == key else { return nil }
+            return self.rowViewsByKey[key]
+        }
         switch key {
         case .tab(let id), .peekTab(let id, _):
             if sidebarManager?.selectedItem == id {
@@ -1869,6 +1952,7 @@ final class SidebarRowsView: NSView {
     }
 
     override func mouseUp(with event: NSEvent) {
+        press.end(animated: true)
         defer {
             pressedFolderID = nil
             pressedSelectedTabID = nil
@@ -1950,6 +2034,8 @@ final class SidebarRowsView: NSView {
               regularTabsByID[id]?.isLocked != true else { return }
 
         isDraggingItem = true
+        // At its size, for the snapshot and when it's put back
+        press.end(animated: false)
         // Suppress the deferred folder-toggle and any pending press state.
         pressedFolderID = nil
         pressedSelectedTabID = nil

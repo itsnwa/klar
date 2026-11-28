@@ -91,6 +91,8 @@ final class PinnedSitesView: NSView {
     private var selectionBeforePress: UUID?
     private var mouseDownLocation: CGPoint = .zero
     private static let dragStartThreshold: CGFloat = 4
+    /// The tile held, scaled down a little (more than a row: it's smaller)
+    private let press = SidebarPress(scale: 0.98)
 
     private let dropSlotView = SidebarDropSlotView()
     private let dropSlotLabel = NSTextField(labelWithString: "Drop here to pin")
@@ -248,6 +250,7 @@ final class PinnedSitesView: NSView {
             tiles = newTiles
             let ids = Set(newTiles.map(\.id))
             for (id, view) in tileViews where !ids.contains(id) {
+                if press.isPressing(view) { press.end(animated: false) }
                 view.removeFromSuperview()
                 tileViews[id] = nil
             }
@@ -460,6 +463,10 @@ final class PinnedSitesView: NSView {
         }
         mouseDownTileID = id
         mouseDownLocation = point
+        press.begin { [weak self] in
+            guard let self, self.mouseDownTileID == id, self.draggedTileID == nil else { return nil }
+            return self.tileViews[id]
+        }
 
         // Already showing it, after navigating away: back to the pinned page
         returnsToPinnedPage = sidebarManager.selectedItem == id && sidebarManager.shouldShowReturnToSavedPage(for: id)
@@ -477,6 +484,8 @@ final class PinnedSitesView: NSView {
         guard dx * dx + dy * dy >= Self.dragStartThreshold * Self.dragStartThreshold else { return }
 
         mouseDownTileID = nil
+        // At its size, for its slot when it's put back
+        press.end(animated: false)
         // Drawn by the space's list, as it draws a row it drags: the tile,
         // a row over a sidebar, a link or a page out of it
         guard let list = SidebarRowsView.list(in: window) else { return }
@@ -534,6 +543,7 @@ final class PinnedSitesView: NSView {
     }
 
     override func mouseUp(with event: NSEvent) {
+        press.end(animated: true)
         // Not dragged: still pressed
         if returnsToPinnedPage, let id = mouseDownTileID {
             _ = sidebarManager.returnToSavedPage(for: id)

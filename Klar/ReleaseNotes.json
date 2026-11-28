@@ -4,7 +4,8 @@
     "improvements": [
       "The command palette opens in the middle of the page, and when you split a tab it opens, smaller, in the new pane.",
       "⇧-click a tab in the sidebar to select every tab from the active one, or the last one you ⌘-clicked, down or up to it.",
-      "Pinching out to the sidebar’s overview blurs and shrinks your pinned sites along with your tabs."
+      "Pinching out to the sidebar’s overview blurs and shrinks your pinned sites along with your tabs.",
+      "Tabs, groups and pinned sites in the sidebar press in a little as you click and hold them, and spring back as you let go."
     ],
     "fixes": [
       "Close All, on the line above a space’s open tabs, shows its whole name.",
