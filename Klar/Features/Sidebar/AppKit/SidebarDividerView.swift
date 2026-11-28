@@ -160,9 +160,11 @@ private final class SidebarCloseAllButton: NSView {
 
     /// Its label's size, with a little more to click on its left. Laid out
     /// by frame, since the divider sets its frame directly (starting at
-    /// zero), which constraints inside would conflict with.
+    /// zero), which constraints inside would conflict with. The cell's size,
+    /// not the label's intrinsic size, which leaves out the padding the cell
+    /// draws the text inside of, clipping its last letter.
     var preferredSize: CGSize {
-        let size = label.intrinsicContentSize
+        let size = label.cell?.cellSize ?? label.intrinsicContentSize
         return CGSize(width: ceil(size.width) + Self.leadingInset, height: ceil(size.height))
     }
 
