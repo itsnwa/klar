@@ -5,11 +5,14 @@
       "The command palette opens in the middle of the page, and in a split view it opens, smaller, in the pane you’re in, such as the new one after splitting a tab.",
       "⇧-click a tab in the sidebar to select every tab from the active one, or the last one you ⌘-clicked, down or up to it.",
       "Pinching out to the sidebar’s overview blurs and shrinks your pinned sites along with your tabs.",
-      "Tabs, groups and pinned sites in the sidebar press in a little as you click and hold them, and spring back as you let go."
+      "Tabs, groups and pinned sites in the sidebar press in a little as you click and hold them, and spring back as you let go.",
+      "Right-click the Now Playing preview in the sidebar to go to its tab, mute or pause it, or float its video in Picture in Picture; the preview lines up with your tabs.",
+      "A tab you select near the bottom of the sidebar stays in view as the Now Playing preview comes in under it."
     ],
     "fixes": [
       "Close All, on the line above a space’s open tabs, shows its whole name.",
-      "Downloads, Reading List, History and Explore in the sidebar have the whole sidebar under the address, without your pinned sites."
+      "Downloads, Reading List, History and Explore in the sidebar have the whole sidebar under the address, without your pinned sites.",
+      "The button that puts a video in Picture in Picture back takes you to its tab, with the video back in its place on the page."
     ]
   },
   {

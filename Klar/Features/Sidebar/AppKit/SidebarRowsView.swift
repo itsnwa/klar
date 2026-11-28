@@ -175,6 +175,8 @@ final class SidebarRowsView: NSView {
     /// scrolling back and forth doesn't churn views.
     private static let recycleHysteresis: CGFloat = 200
     private var clipViewObservers: [NSObjectProtocol] = []
+    /// The clip view's height as last laid out (`keepActiveRowInView`)
+    private var clipHeight: CGFloat = 0
 
     // MARK: Transitions
 
@@ -724,14 +726,18 @@ final class SidebarRowsView: NSView {
     /// Scrolls the saved tab, folder, collection or regular tab `itemID` into
     /// view — e.g. so a row that is about to be renamed has a view to edit in.
     func revealItem(_ itemID: UUID) {
-        for key in [SidebarRowKey.tab(itemID), .folder(itemID), .collectionHeader(itemID), .regularTab(itemID)] where rowIndexByKey[key] != nil {
+        if let key = rowKey(forItem: itemID) {
             scrollRowToVisible(key)
-            return
+        }
+    }
+
+    /// The row of the saved tab, folder, collection or regular tab `itemID`
+    private func rowKey(forItem itemID: UUID) -> SidebarRowKey? {
+        for key in [SidebarRowKey.tab(itemID), .folder(itemID), .collectionHeader(itemID), .regularTab(itemID)] where rowIndexByKey[key] != nil {
+            return key
         }
         // The active tab inside a collapsed folder shows as that folder's peek row.
-        if let peek = rows.first(where: { Self.peekUUID(of: $0.key) == itemID }) {
-            scrollRowToVisible(peek.key)
-        }
+        return rows.first { Self.peekUUID(of: $0.key) == itemID }?.key
     }
 
     /// Force re-config of a single row's content (e.g. after a rename or
@@ -781,11 +787,16 @@ final class SidebarRowsView: NSView {
         clipViewObservers.removeAll()
         guard let clipView = superview as? NSClipView else { return }
         clipView.postsBoundsChangedNotifications = true
+        clipHeight = clipView.bounds.height
         // Delivered synchronously (`queue: nil`): rows have to get their
         // views in the same pass as the scroll, or fast scrolling shows gaps.
         for name in [NSView.boundsDidChangeNotification, NSView.frameDidChangeNotification] {
+            let isResize = name == NSView.frameDidChangeNotification
             let observer = NotificationCenter.default.addObserver(forName: name, object: clipView, queue: nil) { [weak self] _ in
                 MainActor.assumeIsolated {
+                    if isResize {
+                        self?.keepActiveRowInView()
+                    }
                     self?.updateRealizedRows()
                     // Scrolling moves the rows under a pointer that stays put
                     self?.refreshHoveredKey()
@@ -793,6 +804,25 @@ final class SidebarRowsView: NSView {
             }
             clipViewObservers.append(observer)
         }
+    }
+
+    /// The list got shorter from below, as when the Now Playing preview comes
+    /// in under it because another tab was selected: the active tab's row,
+    /// if it showed before, scrolls into view above what came in. The top
+    /// stays put, so what showed before is the same rect, only taller. Not
+    /// as the window is resized, nor in another space's preview.
+    private func keepActiveRowInView() {
+        guard let clipView = superview as? NSClipView else { return }
+        let visible = clipView.bounds
+        var before = visible
+        before.size.height = clipHeight
+        clipHeight = visible.height
+        guard visible.height < before.height, previewedSpace == nil, window?.inLiveResize != true,
+              let itemID = sidebarManager?.selectedItem,
+              let key = rowKey(forItem: itemID), let index = rowIndexByKey[key] else { return }
+        let frame = rows[index].frame
+        guard before.intersects(frame), !visible.contains(frame) else { return }
+        _ = scrollToVisible(frame.insetBy(dx: 0, dy: -8))
     }
 
     /// Rows intersecting this get views: the scroll view's visible rect plus

@@ -506,9 +506,12 @@ struct NowPlayingWidget: View {
                 )
             }
         }
-        // With the items' hover background inset 4, it's 6 from the
-        // sidebar's edges, like the tabs
-        .padding(.horizontal, 2)
+        // 6 from the sidebar's sides, like the tabs; 6 under the list's
+        // bottom separator, which is `bottomSeparatorInset` above this; and
+        // 6 above the space bar's buttons, 2 into their bar (or the update
+        // card, 2 into its frame)
+        .padding(.horizontal, SidebarLayoutMetrics.outerHorizontalPadding)
+        .padding(.top, 6 - SidebarLayoutMetrics.bottomSeparatorInset)
         .padding(.bottom, 4)
         .onAppear {
             videoTracker.setShown(isShown)
@@ -547,26 +550,18 @@ private struct NowPlayingItem: View {
         Group {
             switch style {
             case .preview:
-                VStack(spacing: 8) {
+                // The video as wide as the card, its corners the card's
+                VStack(spacing: 0) {
                     if let preview {
                         MiniPlayerView(tabId: tab.id, videoRect: preview, isLive: isPreviewLive)
                             .frame(maxWidth: .infinity)
                             .frame(height: 120)
-                            .overlay(alignment: .topTrailing) {
-                                pictureInPictureButton
-                            }
                     }
                     rowContent
+                        .padding(.vertical, 8)
                 }
-                .padding(.horizontal, 8)
-                // The hover background is inset 4 at the sides but 2 at
-                // the top, so this leaves the preview 4 from its edge
-                // all round.
-                .padding(.top, 6)
-                .padding(.bottom, 12)
             case .compact:
                 rowContent
-                    .padding(.horizontal, 8)
                     .padding(.vertical, 6)
             }
         }
@@ -577,12 +572,35 @@ private struct NowPlayingItem: View {
                 isHovering = hovering
             }
         }
+        // As round as a tab row's, and the preview's
         .background(
-            RoundedRectangle(cornerRadius: style == .preview ? 16 : 10)
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .fill(Color.primary.opacity(isHovering ? 0.1 : 0))
-                .padding(.horizontal, 4)
-                .padding(.vertical, 2)
         )
+        .contextMenu { menu }
+    }
+
+    /// Go to Tab, what plays in it, and its video out to Picture in Picture.
+    /// Only the preview has a video to float: Picture in Picture takes the
+    /// largest one playing, which the preview shows.
+    @ViewBuilder
+    private var menu: some View {
+        Button("Go to Tab") {
+            tabManager.switchToTab(tab)
+        }
+        Divider()
+        Button(state.isMediaMuted ? "Unmute" : "Mute") {
+            mediaManager.toggleMute(for: tab.id)
+        }
+        Button(state.isMediaPaused ? "Resume" : "Pause") {
+            mediaManager.togglePause(for: tab.id)
+        }
+        if preview != nil {
+            Divider()
+            Button("Float Video") {
+                mediaManager.enterPictureInPicture(for: tab.id)
+            }
+        }
     }
 
     private var rowContent: some View {
@@ -631,35 +649,10 @@ private struct NowPlayingItem: View {
                 }
             }
         }
-        .padding(.horizontal, 8)
-    }
-
-    /// Pops the video out to Picture in Picture; shown while the pointer is
-    /// over the row. The preview then gives way to the row alone until it's
-    /// back in the page.
-    /// Only there while hovered: glass follows its place in the window, and
-    /// a hidden button's was worked out again on every frame of the sidebar
-    /// sliding in or out.
-    private var pictureInPictureButton: some View {
-        ZStack {
-            if isHovering {
-                Button {
-                    mediaManager.enterPictureInPicture(for: tab.id)
-                } label: {
-                    Image(systemName: "pip.enter")
-                        .font(.system(size: 11, weight: .semibold))
-                        .frame(width: 26, height: 26)
-                        .contentShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .glassEffect(.regular, in: .circle)
-                .glassEffectTransition(.identity)
-                .padding(6)
-                .help("Picture in Picture")
-                .transition(.opacity)
-            }
-        }
-        .animation(.easeInOut(duration: 0.15), value: isHovering)
+        // The favicon centered under the tab rows' (6 + 11 + 8 from the
+        // sidebar's edge), the buttons as far in as a row's close button
+        .padding(.leading, 9)
+        .padding(.trailing, 8)
     }
 
     @ViewBuilder

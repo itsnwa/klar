@@ -374,6 +374,10 @@ final class BrowserWindowSession {
             ExtensionManager.shared.attach(window: window, session: self)
         }
 
+        // A video going into Picture in Picture waits in the layout view,
+        // not in SwiftUI's hosting view
+        PictureInPictureContainer.reroute(contentViewOf: window)
+
         window.isOpaque = true
         window.hasShadow = true
 

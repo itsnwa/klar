@@ -734,6 +734,38 @@ class CustomWKUIDelegate: NSObject, WKUIDelegate {
         completionHandler(menu)
     }
 
+    // MARK: - Picture in Picture
+
+    /// The Picture in Picture window's button that puts the video back
+    /// (`WKUIDelegatePrivate`). WebKit then asks the page to take it out of
+    /// Picture in Picture and animates it back to its place there, which
+    /// has to be on screen for it to go anywhere: the tab is shown, in its
+    /// window, in front. A popup window's page has its window brought
+    /// forward.
+    @objc(_webViewFullscreenMayReturnToInline:)
+    func webViewFullscreenMayReturnToInline(_ webView: WKWebView) {
+        NSApp.activate()
+        if popupWebViews.contains(webView) {
+            if let window = webView.window {
+                bringForward(window)
+            }
+            return
+        }
+        guard let session = BrowserWindowSession.owner(ofTab: tabId),
+              let tab = session.tabManager.tabs.first(where: { $0.id == tabId }) else { return }
+        if let window = session.window {
+            bringForward(window)
+        }
+        session.tabManager.switchToTab(tab)
+    }
+
+    private func bringForward(_ window: NSWindow) {
+        if window.isMiniaturized {
+            window.deminiaturize(nil)
+        }
+        window.makeKeyAndOrderFront(nil)
+    }
+
     isolated deinit {
         // Clean up any remaining popup WebViews
         for observer in popupWindowObservers.values {

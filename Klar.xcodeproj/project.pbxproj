@@ -178,6 +178,7 @@
 		B39643862E133BDF00BE3E87 /* FloatingSidebarManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = B39643852E133BDF00BE3E87 /* FloatingSidebarManager.swift */; };
 		B39643AA2E1DD1CD00BE3E87 /* MediaControlService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B39643A72E1DD1CD00BE3E87 /* MediaControlService.swift */; };
 		B39643AB2E1DD1CD00BE3E87 /* MediaControlManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = B39643A32E1DD1CD00BE3E87 /* MediaControlManager.swift */; };
+		87DA17EC3EAD56B0B5DE1583 /* PictureInPictureContainer.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6475C32EDD11F8F91689E7F /* PictureInPictureContainer.swift */; };
 		B39643AC2E1DD1CD00BE3E87 /* MediaState.swift in Sources */ = {isa = PBXBuildFile; fileRef = B39643A52E1DD1CD00BE3E87 /* MediaState.swift */; };
 		B39643BE2E28363700BE3E87 /* SettingsWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = B39643BB2E28363700BE3E87 /* SettingsWindow.swift */; };
 		B39643BF2E28363700BE3E87 /* SettingsWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B39643B92E28363700BE3E87 /* SettingsWindowController.swift */; };
@@ -423,6 +424,7 @@
 		B39643722E11F54000BE3E87 /* NativeWindowButtons.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeWindowButtons.swift; sourceTree = "<group>"; };
 		B39643852E133BDF00BE3E87 /* FloatingSidebarManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FloatingSidebarManager.swift; sourceTree = "<group>"; };
 		B39643A32E1DD1CD00BE3E87 /* MediaControlManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaControlManager.swift; sourceTree = "<group>"; };
+		E6475C32EDD11F8F91689E7F /* PictureInPictureContainer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PictureInPictureContainer.swift; sourceTree = "<group>"; };
 		B39643A52E1DD1CD00BE3E87 /* MediaState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaState.swift; sourceTree = "<group>"; };
 		B39643A72E1DD1CD00BE3E87 /* MediaControlService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaControlService.swift; sourceTree = "<group>"; };
 		B39643B92E28363700BE3E87 /* SettingsWindowController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsWindowController.swift; sourceTree = "<group>"; };
@@ -1203,6 +1205,7 @@
 			isa = PBXGroup;
 			children = (
 				B39643A32E1DD1CD00BE3E87 /* MediaControlManager.swift */,
+				E6475C32EDD11F8F91689E7F /* PictureInPictureContainer.swift */,
 			);
 			path = Managers;
 			sourceTree = "<group>";
@@ -1698,6 +1701,7 @@
 				C904EC2A8A71A744983A12F2 /* ICloudSettingsView.swift in Sources */,
 				B39643AA2E1DD1CD00BE3E87 /* MediaControlService.swift in Sources */,
 				B39643AB2E1DD1CD00BE3E87 /* MediaControlManager.swift in Sources */,
+				87DA17EC3EAD56B0B5DE1583 /* PictureInPictureContainer.swift in Sources */,
 				B39643AC2E1DD1CD00BE3E87 /* MediaState.swift in Sources */,
 				B3964F022E8463A000BE3E87 /* NowPlayingWidget.swift in Sources */,
 				B36B97AE2DF0C5AD008EB83D /* KlarApp.swift in Sources */,

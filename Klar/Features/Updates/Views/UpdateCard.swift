@@ -149,8 +149,12 @@ struct UpdateCard: View {
                 isHovering = hovering
             }
         }
+        // 6 from the sidebar's sides; 6 under the list's bottom separator
+        // (`bottomSeparatorInset` above this) or the Now Playing card; 6
+        // above the space bar's buttons, 2 into their bar
         .padding(.horizontal, 6)
-        .padding(.bottom, 6)
+        .padding(.top, 6 - SidebarLayoutMetrics.bottomSeparatorInset)
+        .padding(.bottom, 4)
     }
 
     @ViewBuilder
