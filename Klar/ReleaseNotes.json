@@ -3,6 +3,9 @@
     "version": "unreleased",
     "improvements": [
       "Pages on this Mac or your local network, like localhost or a server at home, are no longer marked Not secure."
+    ],
+    "fixes": [
+      "A tab in the background that isn’t playing anything lets go of your speakers, so your Mac can sleep, and unmuting a tab only brings back the sound you muted."
     ]
   },
   {

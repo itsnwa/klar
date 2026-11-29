@@ -396,10 +396,13 @@ class WebViewConfiguration {
     
     private func addMediaControlScript(to: WKWebViewConfiguration) {
         let script = MediaControlService.shared.generateMediaControlScript()
-        // Main frame only: the mute and pause/resume scripts are evaluated in
-        // the main frame (evaluateJavaScript), so copies in iframes — ads,
-        // embeds — only did work nothing ever read.
-        let userScript = WKUserScript(source: script, injectionTime: .atDocumentStart, forMainFrameOnly: true)
+        // Every frame: Web Audio running in a frame (an embed, or a script
+        // that left an AudioContext behind) keeps the audio device open as
+        // much as the main frame's, and is let go of the same way once it's
+        // idle out of sight. Muting `new Audio()` and media that plays is
+        // the main frame's alone (the mute and pause/resume scripts are
+        // evaluated there), so frames skip that setup.
+        let userScript = WKUserScript(source: script, injectionTime: .atDocumentStart, forMainFrameOnly: false)
         to.userContentController.addUserScript(userScript)
     }
     

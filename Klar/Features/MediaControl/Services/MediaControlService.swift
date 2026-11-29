@@ -5,16 +5,32 @@ import WebKit
 
 class MediaControlService {
     static let shared = MediaControlService()
-    
+
+    /// How long a page out of sight goes without anything audible before
+    /// its Web Audio is suspended: a running AudioContext keeps the audio
+    /// device open, and the Mac awake, even while it renders silence.
+    static let silentAudioDelay: TimeInterval = 30
+
+    /// The reply handler a page asks whether its audio has been idle that
+    /// long (`AudioIdleMessageHandler`).
+    static let audioIdleMessageName = "klarAudioIdle"
+
     private init() {}
-    
+
     // MARK: - JavaScript Generation
-    
-    /// Generates the comprehensive media control JavaScript for injection
+
+    /// The media control script, in every frame: Web Audio in frames is
+    /// tracked too, so it can be let go of once it's idle out of sight
+    /// (mute and pause/resume only reach the main frame's).
     func generateMediaControlScript() -> String {
         return """
         (function() {
             'use strict';
+            if (window.__mediaControl) return;
+            const isMainFrame = window.top === window;
+            const silentAudioDelay = \(Int(Self.silentAudioDelay * 1000));
+            const audioIdleHandler = window.webkit && window.webkit.messageHandlers
+                && window.webkit.messageHandlers.\(Self.audioIdleMessageName);
 
             // Holds tracked media elements weakly, so tracking never keeps a
             // removed <video> or a finished `new Audio()` alive. Dead refs are
@@ -45,16 +61,26 @@ class MediaControlService {
             }
 
             // Global media control state. AudioContexts stay strongly held
-            // until they close: a context suspended by mute must be
-            // resumable. Gain nodes are held weakly, since pages such as games
-            // make one per sound, and strongly only while muted
-            // (`mutedGainNodes`, with the gain each had): a muted node the
-            // page keeps no reference to still carries audio, and must be
-            // unmutable. Closed ones are dropped whenever another context is
-            // created or mute changes.
+            // until they close (WebKit keeps an unclosed one alive anyway):
+            // one Klar suspended must be resumable. Gain nodes are held
+            // weakly, since pages such as games make one per sound, and
+            // strongly only while muted (`mutedGainNodes`, with the gain each
+            // had): a muted node the page keeps no reference to still carries
+            // audio, and must be unmutable. Closed ones are dropped whenever
+            // another context is created or mute changes.
+            //
+            // `suspendedBy`: the contexts Klar suspended, each with why
+            // ('mute', 'pause', 'idle'). Klar only suspends a running one,
+            // and resumes it once the last reason goes, so it never starts
+            // one the page suspended itself or never started. One the page
+            // resumes is the page's again. `liveContexts` play a media
+            // stream (a call), whose silence isn't idle.
             window.__mediaControl = {
                 isMuted: false,
                 audioContexts: [],
+                suspendedBy: new Map(),
+                suspending: new WeakSet(),
+                liveContexts: new WeakSet(),
                 gainNodes: new WeakList(),
                 mutedGainNodes: new Map(),
                 mediaElements: new WeakList(),
@@ -67,10 +93,120 @@ class MediaControlService {
                 mc.audioContexts = mc.audioContexts.filter(ctx => {
                     try { return ctx.state !== 'closed'; } catch(e) { return false; }
                 });
+                for (const ctx of mc.suspendedBy.keys()) {
+                    if (!mc.audioContexts.includes(ctx)) mc.suspendedBy.delete(ctx);
+                }
                 for (const node of mc.mutedGainNodes.keys()) {
                     let isOpen = false;
                     try { isOpen = node.context.state !== 'closed'; } catch(e) {}
                     if (!isOpen) mc.mutedGainNodes.delete(node);
+                }
+            }
+
+            // Suspends a running context for `reason`, or adds the reason to
+            // one Klar already holds suspended.
+            mc.hold = function(context, reason) {
+                let reasons = mc.suspendedBy.get(context);
+                if (!reasons) {
+                    if (context.state !== 'running') return;
+                    reasons = new Set();
+                    mc.suspendedBy.set(context, reasons);
+                    mc.suspending.add(context);
+                    context.suspend().catch(() => {}).finally(() => mc.suspending.delete(context));
+                }
+                reasons.add(reason);
+            };
+
+            // Drops `reason`, and resumes the context if it was the last.
+            mc.release = function(context, reason) {
+                const reasons = mc.suspendedBy.get(context);
+                if (!reasons || !reasons.delete(reason) || reasons.size) return;
+                mc.suspendedBy.delete(context);
+                if (context.state === 'suspended') context.resume().catch(() => {});
+            };
+
+            function contextStateChanged(context) {
+                // Running again, not by Klar's own suspend still under way:
+                // the page resumed it.
+                if (context.state === 'running' && !mc.suspending.has(context)) {
+                    mc.suspendedBy.delete(context);
+                    scheduleIdleCheck();
+                } else if (context.state === 'closed') {
+                    mc.suspendedBy.delete(context);
+                }
+            }
+
+            // MARK: - Silent Audio Out of Sight
+
+            // A running AudioContext keeps the audio device open (and the
+            // Mac awake) even while it renders silence, as one a page set up
+            // for later sounds, or a script left behind, does. Once the page
+            // is out of sight and Klar says the tab has played nothing
+            // audible for `silentAudioDelay`, its running contexts are
+            // suspended ('idle'), until the page shows again or starts a
+            // sound in one.
+            let idleTimer = 0;
+
+            function releasableContexts() {
+                return mc.audioContexts.filter(ctx =>
+                    ctx.state === 'running' && !mc.suspendedBy.has(ctx) && !mc.liveContexts.has(ctx));
+            }
+
+            // Only with a running context to let go of: a page without one
+            // (most) sets no timer as it goes out of sight. One that starts
+            // running later schedules it then (contextStateChanged).
+            function scheduleIdleCheck() {
+                if (idleTimer || !audioIdleHandler || document.visibilityState !== 'hidden') return;
+                if (!releasableContexts().length) return;
+                idleTimer = setTimeout(checkIdle, silentAudioDelay);
+            }
+
+            function checkIdle() {
+                idleTimer = 0;
+                if (document.visibilityState !== 'hidden') return;
+                pruneClosedContexts();
+                if (!releasableContexts().length) return;
+                audioIdleHandler.postMessage('idle').then(isIdle => {
+                    if (document.visibilityState !== 'hidden') return;
+                    if (isIdle === true) {
+                        releasableContexts().forEach(ctx => mc.hold(ctx, 'idle'));
+                    } else {
+                        scheduleIdleCheck();
+                    }
+                }, () => {});
+            }
+
+            // Resumes a context suspended for being idle, as the page
+            // starts a sound in it. Once it's running again, it's checked
+            // again (contextStateChanged).
+            function wake(context) {
+                const reasons = mc.suspendedBy.get(context);
+                if (!reasons || !reasons.has('idle')) return;
+                mc.release(context, 'idle');
+            }
+
+            document.addEventListener('visibilitychange', () => {
+                if (document.visibilityState === 'hidden') {
+                    scheduleIdleCheck();
+                    return;
+                }
+                clearTimeout(idleTimer);
+                idleTimer = 0;
+                for (const ctx of [...mc.suspendedBy.keys()]) mc.release(ctx, 'idle');
+            });
+
+            function setupSourceStartWaking() {
+                const sources = [window.AudioScheduledSourceNode, window.AudioBufferSourceNode,
+                                 window.OscillatorNode, window.ConstantSourceNode];
+                for (const Source of sources) {
+                    if (!Source || !Object.prototype.hasOwnProperty.call(Source.prototype, 'start')) continue;
+                    const originalStart = Source.prototype.start;
+                    Source.prototype.start = function(...args) {
+                        if (mc.suspendedBy.size) {
+                            try { wake(this.context); } catch (e) {}
+                        }
+                        return originalStart.apply(this, args);
+                    };
                 }
             }
 
@@ -82,11 +218,15 @@ class MediaControlService {
                 } catch (e) {}
             }
 
-            // Initialize media control system
+            // Initialize media control system. Muting `new Audio()` and media
+            // that plays is the main frame's (mute only reaches it).
             function initializeMediaControl() {
                 setupAudioContextInterception();
-                setupAudioConstructorInterception();
-                setupPlaybackTracking();
+                setupSourceStartWaking();
+                if (isMainFrame) {
+                    setupAudioConstructorInterception();
+                    setupPlaybackTracking();
+                }
             }
 
             // MARK: - Audio Context Interception
@@ -96,9 +236,12 @@ class MediaControlService {
                 if (!OriginalAudioContext) return;
 
                 function TrackedAudioContext(...args) {
-                    const context = new OriginalAudioContext(...args);
+                    // With new.target, a page's subclass of AudioContext
+                    // gets an instance of itself.
+                    const context = Reflect.construct(OriginalAudioContext, args, new.target || OriginalAudioContext);
                     pruneClosedContexts();
                     mc.audioContexts.push(context);
+                    context.addEventListener('statechange', () => contextStateChanged(context));
 
                     // Override createGain
                     const originalCreateGain = context.createGain.bind(context);
@@ -121,14 +264,30 @@ class MediaControlService {
                         // Often a never-inserted element, so this may be the
                         // only place it is seen.
                         trackMediaElement(mediaElement);
+                        // Its sound goes through the context: playing it
+                        // wakes the context if it was let go of while idle.
+                        mediaElement.addEventListener('play', () => wake(context));
                         return source;
                     };
+
+                    // A call's audio: never idle, however quiet.
+                    for (const name of ['createMediaStreamSource', 'createMediaStreamTrackSource',
+                                        'createMediaStreamDestination']) {
+                        if (typeof context[name] !== 'function') continue;
+                        const original = context[name].bind(context);
+                        context[name] = function(...args) {
+                            mc.liveContexts.add(context);
+                            wake(context);
+                            return original(...args);
+                        };
+                    }
 
                     return context;
                 }
 
-                // Copy static properties
-                Object.setPrototypeOf(TrackedAudioContext.prototype, OriginalAudioContext.prototype);
+                // The same prototype, so `instanceof AudioContext` holds for
+                // its instances; and the static properties.
+                TrackedAudioContext.prototype = OriginalAudioContext.prototype;
                 Object.setPrototypeOf(TrackedAudioContext, OriginalAudioContext);
 
                 // Replace constructors
@@ -197,13 +356,14 @@ class MediaControlService {
                 // Drop closed contexts before iterating
                 pruneClosedContexts();
 
-                // Method 1: Suspend/Resume AudioContexts
+                // Method 1: Suspend/Resume AudioContexts: unmuting resumes
+                // only those muting suspended.
                 mc.audioContexts.forEach(context => {
                     try {
-                        if (shouldMute && context.state === 'running') {
-                            context.suspend();
-                        } else if (!shouldMute && context.state === 'suspended') {
-                            context.resume();
+                        if (shouldMute) {
+                            mc.hold(context, 'mute');
+                        } else {
+                            mc.release(context, 'mute');
                         }
                     } catch (e) {}
                 });
@@ -279,14 +439,16 @@ class MediaControlService {
                     }
                 } catch(e) {}
             });
-            // Also handle AudioContexts
-            if (window.__mediaControl) {
-                window.__mediaControl.audioContexts.forEach(ctx => {
+            // Also handle AudioContexts: resuming only those pausing
+            // suspended.
+            const mc = window.__mediaControl;
+            if (mc && mc.hold) {
+                mc.audioContexts.forEach(ctx => {
                     try {
-                        if (\(shouldPause) && ctx.state === 'running') {
-                            ctx.suspend();
-                        } else if (!\(shouldPause) && ctx.state === 'suspended') {
-                            ctx.resume();
+                        if (\(shouldPause)) {
+                            mc.hold(ctx, 'pause');
+                        } else {
+                            mc.release(ctx, 'pause');
                         }
                     } catch(e) {}
                 });

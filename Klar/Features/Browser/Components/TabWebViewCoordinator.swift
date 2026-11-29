@@ -52,6 +52,10 @@ class TabWebViewCoordinator: NSObject, ObservableObject, WKNavigationDelegate, W
     /// Tells an answer to the latest suspend check from a stale one.
     private var suspendCheckGeneration = 0
 
+    /// When the page last played something audible: while it plays, when
+    /// it started; once it stops, when it stopped (`isAudioIdle(for:)`).
+    private var lastAudibleAt: Date?
+
     /// The hosts TrackerBlocker's lists kept the page from loading anything
     /// from, since it was committed: the site's settings popover counts them
     /// (`.trackersBlockedDidChange` as one's added).
@@ -215,8 +219,12 @@ class TabWebViewCoordinator: NSObject, ObservableObject, WKNavigationDelegate, W
                 contentController.add(handler, name: name)
             }
 
-            // Shared and stateless, so it needs no weak proxy.
+            // Shared and stateless, so they need no weak proxy.
             contentController.add(UnsavedEditsMessageHandler.shared, name: "userEdited")
+            contentController.addScriptMessageHandler(
+                AudioIdleMessageHandler.shared, contentWorld: .page,
+                name: MediaControlService.audioIdleMessageName
+            )
         }
 
         // Setup observers
@@ -681,6 +689,17 @@ class TabWebViewCoordinator: NSObject, ObservableObject, WKNavigationDelegate, W
             || webView.cameraCaptureState != .none || webView.microphoneCaptureState != .none
     }
 
+    /// Whether the page's Web Audio can be let go of while it's out of
+    /// sight (the media control script asks, `AudioIdleMessageHandler`):
+    /// nothing audible from it for `interval`, and no camera or microphone
+    /// in use, since a call's silence isn't idle.
+    func isAudioIdle(for interval: TimeInterval) -> Bool {
+        guard !tab.isPlayingMedia,
+              webView.cameraCaptureState == .none, webView.microphoneCaptureState == .none else { return false }
+        guard let lastAudibleAt else { return true }
+        return Date().timeIntervalSince(lastAudibleAt) >= interval
+    }
+
     /// Whether this tab's page can be taken down without losing something the
     /// user would miss: audible media (or media they muted from the
     /// sidebar), a camera or microphone in use, an open inspector, windows it
@@ -852,7 +871,10 @@ class TabWebViewCoordinator: NSObject, ObservableObject, WKNavigationDelegate, W
     private func updateMediaPlaybackState() {
         // Get the playing state from the WebView's private API
         let isPlaying = webView.value(forKey: "_isPlayingAudio") as? Bool ?? false
-        
+        if isPlaying || tab.isPlayingMedia {
+            lastAudibleAt = Date()
+        }
+
         // Update both the BrowserTab and MediaControlManager
         tab.isPlayingMedia = isPlaying
         MediaControlManager.shared.updatePlaybackState(for: tab.id, isPlaying: isPlaying)
@@ -2523,6 +2545,29 @@ private final class UnsavedEditsMessageHandler: NSObject, WKScriptMessageHandler
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         guard let webView = message.webView else { return }
         TabWebViewCoordinator.webViewsWithUnsavedEdits.add(webView)
+    }
+}
+
+/// Answers a frame of a page out of sight that has Web Audio running:
+/// whether the tab has been inaudible long enough for it to suspend that
+/// (see `MediaControlService.silentAudioDelay`). It goes by the message's
+/// web view, as a window.open child's messages arrive through its opener's
+/// handlers; one that isn't a tab's keeps its audio.
+private final class AudioIdleMessageHandler: NSObject, WKScriptMessageHandlerWithReply {
+    static let shared = AudioIdleMessageHandler()
+
+    func userContentController(_ userContentController: WKUserContentController,
+                               didReceive message: WKScriptMessage) async -> (Any?, String?) {
+        guard let webView = message.webView as? CustomWKWebView, let tabID = webView.tabID,
+              let coordinator = TabWebViewCoordinator.coordinator(for: tabID),
+              coordinator.webView === webView else {
+            return (false, nil)
+        }
+        let isIdle = coordinator.isAudioIdle(for: MediaControlService.silentAudioDelay)
+        if isIdle {
+            logDebug(.media, "Tab \(tabID): Web Audio idle out of sight, suspending it")
+        }
+        return (isIdle, nil)
     }
 }
 
