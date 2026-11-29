@@ -98,8 +98,13 @@ struct ContentView: View {
                 // Command palette is closing - remove overlay immediately (synchronously)
                 // This ensures CommandPalette view is removed from hierarchy right away
                 showOverlay = false
-                // Typing goes back to the page
-                tabManager.focusActiveWebView()
+                // Typing goes back to the page, unless what the palette
+                // closed for takes it (the Find panel)
+                if tabManager.paletteClosesWithoutFocusingPage {
+                    tabManager.paletteClosesWithoutFocusingPage = false
+                } else {
+                    tabManager.focusActiveWebView()
+                }
             }
         }
     }

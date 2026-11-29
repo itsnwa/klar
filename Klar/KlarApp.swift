@@ -620,8 +620,8 @@ struct KlarApp: App {
                 PrivateTabLock.shared.lock()
               }
 
-              Button("Tab Actions...") {
-                BrowserWindow.perform { $0.tabManager.openCommandPaletteForTabActions() }
+              Button("Actions...") {
+                BrowserWindow.perform { $0.tabManager.openCommandPaletteForActions() }
               }
               .keyboardShortcut("k", modifiers: .command)
 

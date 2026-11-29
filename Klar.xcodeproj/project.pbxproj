@@ -196,7 +196,7 @@
 		D6628910818AE31B9F2FB8DF /* PrivateTabLock.swift in Sources */ = {isa = PBXBuildFile; fileRef = 413CD91F8ABFE8256DFA04D7 /* PrivateTabLock.swift */; };
 		B3CDA001000000000000A002 /* CommandPaletteMode.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3CDA001000000000000A001 /* CommandPaletteMode.swift */; };
 		B3CDA001000000000000A004 /* PaletteSubviewRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3CDA001000000000000A003 /* PaletteSubviewRow.swift */; };
-		B3CDA001000000000000A006 /* TabAction.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3CDA001000000000000A005 /* TabAction.swift */; };
+		B3CDA001000000000000A006 /* PaletteAction.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3CDA001000000000000A005 /* PaletteAction.swift */; };
 		B3CDA001000000000000A008 /* FolderPickerSubview.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3CDA001000000000000A007 /* FolderPickerSubview.swift */; };
 		B3CDA001000000000000A00A /* CommandPaletteBreadcrumb.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3CDA001000000000000A009 /* CommandPaletteBreadcrumb.swift */; };
 		B3E287832DE7C44600F6D097 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B3E287552DE7C44600F6D097 /* Assets.xcassets */; };
@@ -443,7 +443,7 @@
 		413CD91F8ABFE8256DFA04D7 /* PrivateTabLock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrivateTabLock.swift; sourceTree = "<group>"; };
 		B3CDA001000000000000A001 /* CommandPaletteMode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommandPaletteMode.swift; sourceTree = "<group>"; };
 		B3CDA001000000000000A003 /* PaletteSubviewRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaletteSubviewRow.swift; sourceTree = "<group>"; };
-		B3CDA001000000000000A005 /* TabAction.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TabAction.swift; sourceTree = "<group>"; };
+		B3CDA001000000000000A005 /* PaletteAction.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaletteAction.swift; sourceTree = "<group>"; };
 		B3CDA001000000000000A007 /* FolderPickerSubview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FolderPickerSubview.swift; sourceTree = "<group>"; };
 		B3CDA001000000000000A009 /* CommandPaletteBreadcrumb.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommandPaletteBreadcrumb.swift; sourceTree = "<group>"; };
 		B3E287552DE7C44600F6D097 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
@@ -1300,7 +1300,7 @@
 			children = (
 				B3CDA001000000000000A001 /* CommandPaletteMode.swift */,
 				B3CDA001000000000000A003 /* PaletteSubviewRow.swift */,
-				B3CDA001000000000000A005 /* TabAction.swift */,
+				B3CDA001000000000000A005 /* PaletteAction.swift */,
 			);
 			path = Models;
 			sourceTree = "<group>";
@@ -1612,7 +1612,7 @@
 				B34497DE2DFB796600FEF2A6 /* CommandPaletteRow.swift in Sources */,
 				B3CDA001000000000000A002 /* CommandPaletteMode.swift in Sources */,
 				B3CDA001000000000000A004 /* PaletteSubviewRow.swift in Sources */,
-				B3CDA001000000000000A006 /* TabAction.swift in Sources */,
+				B3CDA001000000000000A006 /* PaletteAction.swift in Sources */,
 				B3CDA001000000000000A008 /* FolderPickerSubview.swift in Sources */,
 				B3CDA001000000000000A00A /* CommandPaletteBreadcrumb.swift in Sources */,
 				B349BB8D2E00A086001D7C41 /* FaviconView.swift in Sources */,

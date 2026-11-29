@@ -33,6 +33,10 @@ struct WebsiteSettingsView: View {
         .onChange(of: showSettingsPopover) { _, isOpen in
             blockFloatingSidebar(isOpen)
         }
+        // ⌘K's Site Settings (`TabManager.showWebsiteSettings`)
+        .onReceive(NotificationCenter.default.publisher(for: .showWebsiteSettings, object: tabManager)) { _ in
+            showSettingsPopover = true
+        }
         .onDisappear {
             blockFloatingSidebar(false)
         }
@@ -589,4 +593,9 @@ private final class WebsiteSettingsModel: ObservableObject {
             )
         }
     }
+}
+
+extension Notification.Name {
+    /// Opens the gear's popover in the URL bar of the window whose `TabManager` is the object
+    static let showWebsiteSettings = Notification.Name("klar.showWebsiteSettings")
 }

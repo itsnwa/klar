@@ -64,13 +64,18 @@ class TabManager: ObservableObject {
     @Published var isNewTabMode: Bool = false
     /// The palette's new tab is a private one. Only read in new-tab mode.
     @Published private(set) var isNewTabPrivate: Bool = false
-    /// The mode the latest request opens the palette in (⌘K's tab actions);
+    /// The mode the latest request opens the palette in (⌘K's actions);
     /// nil for the normal one. Set by every request.
     @Published private(set) var requestedPaletteMode: CommandPaletteMode? = nil
     /// Counts the requests to open the palette. ContentView recreates the
     /// palette on each, so ⌘K, ⌘T or ⌘L pressed while it's open opens it
     /// again in that mode.
     @Published private(set) var commandPaletteRequest = 0
+
+    /// The palette is closing for something that takes the keys itself
+    /// (⌘K's Find on Page), so they don't go back to the page as it closes.
+    /// ContentView clears it.
+    var paletteClosesWithoutFocusingPage = false
 
     // Derived state. Reads underlying @Published values directly so we don't
     // need a stored mirror that has to be kept in sync via didSet — that
@@ -1059,8 +1064,23 @@ class TabManager: ObservableObject {
         requestCommandPalette(newTab: false)
     }
 
-    func openCommandPaletteForTabActions() {
-        requestCommandPalette(newTab: false, mode: .tabActions)
+    /// ⌘K's Site Settings: the gear's popover in the URL bar, the sidebar
+    /// shown first, once it has slid in.
+    func showWebsiteSettings() {
+        guard let sidebarStateManager else { return }
+        var delay: TimeInterval = 0
+        if !sidebarStateManager.isVisible {
+            sidebarStateManager.show()
+            delay = SidebarStateManager.animationDuration + 0.05
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self else { return }
+            NotificationCenter.default.post(name: .showWebsiteSettings, object: self)
+        }
+    }
+
+    func openCommandPaletteForActions() {
+        requestCommandPalette(newTab: false, mode: .actions)
     }
 
     func openCommandPaletteWithCurrentURL() {

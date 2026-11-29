@@ -2,7 +2,7 @@ import Foundation
 
 enum CommandPaletteMode: Equatable {
     case normal
-    case tabActions
+    case actions
     case subview(PaletteSubview)
 
     var isNormal: Bool {

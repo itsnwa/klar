@@ -10,7 +10,8 @@
       "Right-click the mini player in the sidebar to go to its tab, mute or pause it, or float its video in Picture in Picture; it shows videos whole, at 16:9.",
       "The × on the mini player hides it while the tab keeps playing, and Show Mini Player in the tab’s menu brings it back.",
       "A tab you select near the bottom of the sidebar stays in view as the mini player comes in under it.",
-      "Pages side by side in a split view no longer have an outline around the one you’re in; the sidebar shows which it is."
+      "Pages side by side in a split view no longer have an outline around the one you’re in; the sidebar shows which it is.",
+      "⌘K’s actions are in sections: the page you’re on, with Reload, Back and Forward, Find, zoom, Split View, Pin, Duplicate, Mute, private browsing and the site’s settings; Downloads, Reading List, History and Explore; your spaces to switch to; and the app, with new windows, appearance, the sidebar and updates."
     ],
     "fixes": [
       "Close All, on the line above a space’s open tabs, shows its whole name.",

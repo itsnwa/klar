@@ -223,7 +223,7 @@ class KeyboardHandler {
                 return
             case "k":
                 DispatchQueue.main.async {
-                    tabManager.openCommandPaletteForTabActions()
+                    tabManager.openCommandPaletteForActions()
                 }
                 return
             case "w":

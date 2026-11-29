@@ -55,7 +55,7 @@ struct CommandPalette: View {
           HStack {
             // Prefix indicator icon
             HStack(spacing: 0) {
-              if case .tabActions = state.mode {
+              if case .actions = state.mode {
                 Image(systemName: "command")
                   .font(.system(size: style.iconSize, weight: .medium))
                   .foregroundColor(.primary.opacity(0.7))
@@ -99,18 +99,18 @@ struct CommandPalette: View {
               },
               onBackspaceWithSelection: {
                 // In subview mode, backspace on empty text pops a drill-down level,
-                // or returns to the tab actions list when at the subview root.
+                // or returns to the actions list when at the subview root.
                 if case .subview(let sv) = state.mode, state.userTypedText.isEmpty {
                   if sv.frames.count > 1 {
                     state.popSubviewFrame()
                   } else {
-                    state.enterTabActions()
+                    state.enterActions()
                   }
                   return
                 }
 
-                // Tab actions root: backspace on empty text is a no-op.
-                if case .tabActions = state.mode, state.userTypedText.isEmpty {
+                // Actions root: backspace on empty text is a no-op.
+                if case .actions = state.mode, state.userTypedText.isEmpty {
                   return
                 }
 
@@ -220,7 +220,7 @@ struct CommandPalette: View {
             if sv.frames.count > 1 {
               state.popSubviewFrame()
             } else {
-              state.enterTabActions()
+              state.enterActions()
             }
             return
           }
@@ -262,14 +262,14 @@ struct CommandPalette: View {
         .onReceive(NotificationCenter.default.publisher(for: .commandPaletteEscape, object: tabManager)) { _ in
           // Back-navigation hierarchy:
           //   subview deeper than root  → pop one frame
-          //   subview at root           → return to the tab actions list
-          //   tab actions               → dismiss
+          //   subview at root           → return to the actions list
+          //   actions                   → dismiss
           //   normal                    → dismiss
           if case .subview(let sv) = state.mode {
             if sv.frames.count > 1 {
               state.popSubviewFrame()
             } else {
-              state.enterTabActions()
+              state.enterActions()
             }
             return
           }
@@ -359,10 +359,15 @@ struct CommandPalette: View {
                 for (suggestionOffset, suggestion) in state.googleSuggestions.enumerated() {
                     row(start + offset + suggestionOffset, .googleSuggestion(suggestion), id: "search-\(suggestion)")
                 }
-            case .tabActions:
-                title("Tab actions")
-                for (offset, action) in state.tabActions.enumerated() {
-                    row(start + offset, .tabAction(action), id: "tabaction-\(action.id)")
+            case .actions:
+                // A title above each section's first row: the page's own, then App, Areas and Spaces
+                var lastSection: PaletteActionSection?
+                for (offset, action) in state.actions.enumerated() {
+                    if action.section != lastSection {
+                        lastSection = action.section
+                        title(action.section == .page ? state.pageSectionTitle ?? action.section.title : action.section.title)
+                    }
+                    row(start + offset, .action(action), id: "action-\(action.id)")
                 }
             case .subview:
                 for (offset, subviewRow) in state.subviewRows.enumerated() {
@@ -381,6 +386,9 @@ struct CommandPalette: View {
                 Text(title.text)
                     .font(.system(size: 11, weight: .medium))
                     .foregroundColor(.primary.opacity(0.6))
+                    // A page's title can be long
+                    .lineLimit(1)
+                    .truncationMode(.tail)
                     .padding(.horizontal, 8)
                     .padding(.top, title.startsSection ? 8 : 12)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -408,7 +416,7 @@ struct CommandPalette: View {
     private func listRow(index: Int, suggestion: CommandPaletteState.SuggestionType, isTopHit: Bool) -> some View {
         let isSelected = index == state.selectedTabIndex
         switch suggestion {
-        case .tabAction(let action):
+        case .action(let action):
             CommandPaletteRow(
                 isSelected: isSelected,
                 onTap: {
@@ -422,7 +430,8 @@ struct CommandPalette: View {
                     title: action.title,
                     subtitle: action.subtitle,
                     isSelected: isSelected,
-                    trailingKeys: action.keyboardShortcut
+                    trailingKeys: action.keyboardShortcut,
+                    space: action.space
                 )
                 .opacity(action.isEnabled ? 1.0 : 0.4)
             }
@@ -508,7 +517,7 @@ struct CommandPalette: View {
                 isSelected: isSelected,
                 siteName: state.isInPrefixMode ? state.activeShortcut?.name : nil
             )
-        case .tabAction, .subviewRow, .none:
+        case .action, .subviewRow, .none:
             EmptyView()
         }
     }
@@ -533,9 +542,17 @@ struct CommandPalette: View {
                                   subtitle: String?,
                                   isSelected: Bool,
                                   trailingChevron: Bool = false,
-                                  trailingKeys: [String]? = nil) -> some View {
+                                  trailingKeys: [String]? = nil,
+                                  space: Space? = nil) -> some View {
         HStack(spacing: 12) {
-            paletteRowIcon(icon, isSelected: isSelected)
+            if let space {
+                // Its own icon, as on its button in the space bar
+                SpaceIconView(icon: space.icon, name: space.name, size: 15)
+                    .foregroundColor(isSelected ? .white : .primary.opacity(0.85))
+                    .frame(width: 22, height: 22, alignment: .center)
+            } else {
+                paletteRowIcon(icon, isSelected: isSelected)
+            }
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)

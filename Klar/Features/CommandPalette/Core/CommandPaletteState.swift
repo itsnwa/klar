@@ -11,7 +11,7 @@ enum CommandPaletteSectionType: String, CaseIterable {
     case directURL = "directURL"
     case searchEngines = "searchEngines"
     case googleSuggestions = "googleSuggestions"
-    case tabActions = "tabActions"
+    case actions = "actions"
     case subview = "subview"
 }
 
@@ -239,25 +239,28 @@ class CommandPaletteState: ObservableObject {
     /// The site shortcut whose keyword was typed: what's typed now searches its site.
     @Published var activeShortcut: SiteShortcut? = nil
 
-    // MARK: - Mode (tab actions, drill-down subviews)
+    // MARK: - Mode (actions, drill-down subviews)
     @Published var mode: CommandPaletteMode = .normal {
         didSet {
             guard mode != oldValue else { return }
             selectedTabIndex = 0
             switch mode {
             case .normal:
-                tabActions = []
+                actions = []
                 subviewRows = []
-            case .tabActions:
-                rebuildTabActions()
+            case .actions:
+                rebuildActions()
                 subviewRows = []
             case .subview:
-                tabActions = []
+                actions = []
                 rebuildSubviewRows()
             }
         }
     }
-    @Published var tabActions: [TabAction] = []
+    /// ⌘K's rows, in their sections' order (`PaletteAction.section`)
+    @Published var actions: [PaletteAction] = []
+    /// The title of ⌘K's section for the page on screen (`PaletteActions.pageTitle`)
+    @Published private(set) var pageSectionTitle: String?
     @Published var subviewRows: [PaletteSubviewRow] = []
     
     // MARK: - URL Pre-fill State
@@ -306,7 +309,7 @@ class CommandPaletteState: ObservableObject {
     
     /// The text to display in the text field - shows user input when typing, selected item when navigating
     var displayText: String {
-        // Tab actions and subview modes treat the field as a filter input only.
+        // Actions and subview modes treat the field as a filter input only.
         if !mode.isNormal {
             return userTypedText
         }
@@ -337,8 +340,8 @@ class CommandPaletteState: ObservableObject {
     /// The placeholder text for the search field
     var placeholderText: String {
         switch mode {
-        case .tabActions:
-            return "Tab actions..."
+        case .actions:
+            return "Search actions..."
         case .subview(let sv):
             switch sv.id {
             case .folderPicker(let intent):
@@ -375,8 +378,8 @@ class CommandPaletteState: ObservableObject {
 
                 // Keep the Save/Remove from Reading List action title accurate while the palette is open.
                 Task { @MainActor in
-                    guard let self = self, self.mode == .tabActions else { return }
-                    self.rebuildTabActions()
+                    guard let self = self, self.mode == .actions else { return }
+                    self.rebuildActions()
                 }
             }
     }
@@ -392,7 +395,7 @@ class CommandPaletteState: ObservableObject {
         readyUpdate = AppUpdater.shared.readyUpdate
         refreshTabIndex()
 
-        // The mode asked for (⌘K's tab actions)
+        // The mode asked for (⌘K's actions)
         mode = tabManager?.requestedPaletteMode ?? .normal
 
         reset()
@@ -436,8 +439,8 @@ class CommandPaletteState: ObservableObject {
             if !isInPrefixMode && query.isEmpty {
                 selectActiveTab()
             }
-        case .tabActions:
-            rebuildTabActions()
+        case .actions:
+            rebuildActions()
         case .subview:
             break
         }
@@ -470,11 +473,11 @@ class CommandPaletteState: ObservableObject {
 
         guard let tabManager = tabManager else { return }
 
-        // Tab actions / subview modes own their row arrays; skip the navigation-mode setup.
+        // Actions / subview modes own their row arrays; skip the navigation-mode setup.
         if !mode.isNormal {
             switch mode {
-            case .tabActions:
-                rebuildTabActions()
+            case .actions:
+                rebuildActions()
             case .subview:
                 rebuildSubviewRows()
             case .normal:
@@ -1011,14 +1014,14 @@ class CommandPaletteState: ObservableObject {
     
     /// Handle text input and manage prefix mode transitions
     func handleTextInput(_ newText: String) {
-        // In tab-actions / subview modes the search field is a filter, not a navigation input.
+        // In actions / subview modes the search field is a filter, not a navigation input.
         if !mode.isNormal {
             isUserTyping = true
             userTypedText = newText
             switch mode {
-            case .tabActions:
-                rebuildTabActions()
-                selectedTabIndex = tabActions.isEmpty ? -1 : 0
+            case .actions:
+                rebuildActions()
+                selectedTabIndex = actions.isEmpty ? -1 : 0
             case .subview:
                 rebuildSubviewRows()
                 selectedTabIndex = subviewRows.isEmpty ? -1 : 0
@@ -1102,7 +1105,7 @@ class CommandPaletteState: ObservableObject {
     }
     
     func handleSearchTextChange(_ newValue: String) {
-        // Tab actions / subview modes filter their own rows as the text changes.
+        // Actions / subview modes filter their own rows as the text changes.
         guard mode.isNormal else { return }
 
         let trimmedSearchText = userTypedText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1126,8 +1129,8 @@ class CommandPaletteState: ObservableObject {
     // MARK: - Helper Methods
     func getTotalSuggestionCount() -> Int {
         switch mode {
-        case .tabActions:
-            return tabActions.count
+        case .actions:
+            return actions.count
         case .subview:
             return subviewRows.count
         case .normal:
@@ -1144,7 +1147,7 @@ class CommandPaletteState: ObservableObject {
         case searchEngine(SiteShortcut)
         case googleSuggestion(String)
         case directURL(String)
-        case tabAction(TabAction)
+        case action(PaletteAction)
         case subviewRow(PaletteSubviewRow)
         case none
 
@@ -1166,7 +1169,7 @@ class CommandPaletteState: ObservableObject {
                 return suggestion1 == suggestion2
             case (.directURL(let url1), .directURL(let url2)):
                 return url1 == url2
-            case (.tabAction(let a1), .tabAction(let a2)):
+            case (.action(let a1), .action(let a2)):
                 return a1 == a2
             case (.subviewRow(let r1), .subviewRow(let r2)):
                 return r1 == r2
@@ -1180,10 +1183,10 @@ class CommandPaletteState: ObservableObject {
     func calculateSectionInfos() -> [SectionInfo] {
         // Tab-actions and subview modes own the entire list as a single section.
         switch mode {
-        case .tabActions:
-            return tabActions.isEmpty
+        case .actions:
+            return actions.isEmpty
                 ? []
-                : [SectionInfo(type: .tabActions, startIndex: 0, count: tabActions.count)]
+                : [SectionInfo(type: .actions, startIndex: 0, count: actions.count)]
         case .subview:
             return subviewRows.isEmpty
                 ? []
@@ -1273,8 +1276,8 @@ class CommandPaletteState: ObservableObject {
         case .googleSuggestions:
             // Count includes exact text row (rendered directly from displayedQuery) + API suggestions
             return (hasExactTextRow ? 1 : 0) + googleSuggestions.count
-        case .tabActions:
-            return tabActions.count
+        case .actions:
+            return actions.count
         case .subview:
             return subviewRows.count
         }
@@ -1347,9 +1350,9 @@ class CommandPaletteState: ObservableObject {
                     if apiIndex >= 0 && apiIndex < googleSuggestions.count {
                         return .googleSuggestion(googleSuggestions[apiIndex])
                     }
-                case .tabActions:
-                    if indexInSection < tabActions.count {
-                        return .tabAction(tabActions[indexInSection])
+                case .actions:
+                    if indexInSection < actions.count {
+                        return .action(actions[indexInSection])
                     }
                 case .subview:
                     if indexInSection < subviewRows.count {
@@ -1368,8 +1371,8 @@ class CommandPaletteState: ObservableObject {
         guard tabManager != nil else { return }
 
         switch mode {
-        case .tabActions:
-            handleTabActionsSubmit()
+        case .actions:
+            handleActionsSubmit()
             return
         case .subview:
             handleSubviewSubmit()
@@ -1505,8 +1508,8 @@ class CommandPaletteState: ObservableObject {
             }
         case .directURL(let url):
             handleDirectURLNavigation(url, with: tabManager)
-        case .tabAction, .subviewRow, .none:
-            // Tab actions and subview rows are handled by mode-specific submit paths.
+        case .action, .subviewRow, .none:
+            // Actions and subview rows are handled by mode-specific submit paths.
             return false
         }
         return true
@@ -1916,7 +1919,7 @@ class CommandPaletteState: ObservableObject {
             return suggestion
         case .directURL(let url):
             return url
-        case .update, .tabAction, .subviewRow:
+        case .update, .action, .subviewRow:
             return userTypedText
         case .none:
             return userTypedText
@@ -1928,12 +1931,12 @@ class CommandPaletteState: ObservableObject {
         TOMLSettingsManager.shared.defaultSearchEngine.searchURL(for: query)
     }
 
-    // MARK: - Mode helpers (tab actions / subview)
+    // MARK: - Mode helpers (actions / subview)
 
-    func enterTabActions() {
+    func enterActions() {
         userTypedText = ""
         isUserTyping = false
-        mode = .tabActions
+        mode = .actions
     }
 
     func enterSubview(_ id: PaletteSubviewID, rootFrame: PaletteSubviewFrame) {
@@ -1959,25 +1962,15 @@ class CommandPaletteState: ObservableObject {
         mode = .subview(sv)
     }
 
-    func rebuildTabActions() {
+    func rebuildActions() {
         guard let tabManager = tabManager else {
-            tabActions = []
+            actions = []
             return
         }
-        let all = TabActionsBuilder.actions(
-            for: tabManager.activeTab,
-            sidebarManager: tabManager.sidebarManager
-        )
+        pageSectionTitle = PaletteActions.pageTitle(for: tabManager.activeTab)
+        let all = PaletteActions.actions(for: tabManager)
         let filter = userTypedText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        if filter.isEmpty {
-            tabActions = all
-        } else {
-            tabActions = all.filter { action in
-                if action.title.lowercased().contains(filter) { return true }
-                if let subtitle = action.subtitle, subtitle.lowercased().contains(filter) { return true }
-                return false
-            }
-        }
+        actions = filter.isEmpty ? all : all.filter { $0.matches(filter) }
     }
 
     func rebuildSubviewRows() {
@@ -2006,16 +1999,16 @@ class CommandPaletteState: ObservableObject {
         }
     }
 
-    private func handleTabActionsSubmit() {
+    private func handleActionsSubmit() {
         guard let tabManager = tabManager,
               selectedTabIndex >= 0,
-              selectedTabIndex < tabActions.count else { return }
-        let action = tabActions[selectedTabIndex]
+              selectedTabIndex < actions.count else { return }
+        let action = actions[selectedTabIndex]
         guard action.isEnabled else { return }
-        performTabAction(action, tabManager: tabManager)
+        performAction(action, tabManager: tabManager)
     }
 
-    private func performTabAction(_ action: TabAction, tabManager: TabManager) {
+    private func performAction(_ action: PaletteAction, tabManager: TabManager) {
         switch action {
         case .saveOrMove(let isAlreadySaved, _, _):
             let rootTitle = tabManager.sidebarManager.map(FolderPickerSubview.rootCollectionName) ?? "Saved"
@@ -2043,6 +2036,111 @@ class CommandPaletteState: ObservableObject {
             }
         case .explore:
             enterSubview(.explore, rootFrame: PaletteSubviewFrame(id: UUID(), title: "Explore with AI", context: .explore))
+        case .reload:
+            closeThen { tabManager.reloadCurrentTab() }
+        case .goBack:
+            closeThen { tabManager.goBackInCurrentTab() }
+        case .goForward:
+            closeThen { tabManager.goForwardInCurrentTab() }
+        case .find:
+            // The panel's field takes the keys, not the page
+            closeThen(focusingPage: false) { tabManager.findManager?.showFind() }
+        case .zoomIn:
+            closeThen { tabManager.zoomIn() }
+        case .zoomOut:
+            closeThen { tabManager.zoomOut() }
+        case .actualSize:
+            closeThen { tabManager.resetZoom() }
+        case .splitView:
+            // Opens the palette again, to pick what goes in the new pane
+            tabManager.splitActiveTab(.horizontal)
+        case .removeFromSplitView:
+            closeThen {
+                guard let activeTabId = tabManager.activeTabId else { return }
+                tabManager.leaveSplitView(activeTabId)
+            }
+        case .pin(let isPinned):
+            closeThen {
+                guard let activeTab = tabManager.activeTab, let sidebar = tabManager.sidebarManager else { return }
+                let savedTabID = sidebar.browserToSidebarTabMapping[activeTab.id]
+                if isPinned {
+                    if let savedTabID { sidebar.unpin(savedTabID) }
+                } else {
+                    sidebar.pin(itemID: savedTabID ?? activeTab.id)
+                }
+            }
+        case .duplicate:
+            closeThen {
+                guard let activeTab = tabManager.activeTab else { return }
+                // Beside it, in its space and group, private if it is
+                tabManager.createNewTab(url: activeTab.url, parentTabId: activeTab.id, isPrivate: activeTab.isPrivate)
+            }
+        case .mute:
+            closeThen {
+                guard let activeTabId = tabManager.activeTabId else { return }
+                MediaControlManager.shared.toggleMute(for: activeTabId)
+            }
+        case .siteSettings:
+            closeThen { tabManager.showWebsiteSettings() }
+        case .closeTab:
+            closeThen {
+                guard let activeTab = tabManager.activeTab else { return }
+                tabManager.closeTabUndoably(activeTab)
+            }
+        case .newWindow:
+            closeThen { BrowserWindow.openNew() }
+        case .newPrivateTab:
+            // Opens the palette again, for the private tab's address
+            tabManager.openCommandPaletteForNewTab(isPrivate: true)
+        case .lockPrivateTabs:
+            closeThen { PrivateTabLock.shared.lock() }
+        case .about:
+            closeThen { AboutWindowController.shared.show() }
+        case .whatsNew:
+            closeThen { WhatsNew.shared.showMenuNotes() }
+        case .checkForUpdates:
+            closeThen { AppUpdater.shared.checkForUpdates() }
+        case .restartToUpdate:
+            closeThen { AppUpdater.shared.installUpdate() }
+        case .appearance(let mode):
+            closeThen { TOMLSettingsManager.shared.appearanceMode = mode }
+        case .sidebar:
+            closeThen { tabManager.sidebarStateManager?.toggle() }
+        case .insetPages(let isOn):
+            closeThen { TOMLSettingsManager.shared.insetWebView = !isOn }
+        case .settings:
+            closeThen { SettingsWindowController.shared.showSettings() }
+        case .overview:
+            closeThen { tabManager.sidebarStateManager?.show(.overview) }
+        case .library(let list):
+            closeThen { tabManager.sidebarStateManager?.show(.list(list)) }
+        case .space(let space, _, _):
+            closeThen {
+                tabManager.spaceSelection?.switchTo(space.id)
+                tabManager.sidebarStateManager?.show(.space)
+            }
+        case .newSpace:
+            closeThen {
+                SpaceManager.shared.createSpace(switchingIn: tabManager.spaceSelection)
+                tabManager.sidebarStateManager?.show(.space)
+            }
+        case .spaceSettings:
+            closeThen {
+                SettingsWindowController.shared.showSettings(category: .spaces, spaceID: tabManager.spaceSelection?.currentSpaceID)
+            }
+        }
+    }
+
+    /// Closes the palette, then does what was picked, once the row's tap or
+    /// Return is done with the palette's state. `focusingPage` off: what's
+    /// picked takes the keys (the Find panel), not the page, as the palette
+    /// would give them back to it.
+    private func closeThen(focusingPage: Bool = true, _ body: @escaping @MainActor () -> Void) {
+        guard let tabManager else { return }
+        DispatchQueue.main.async {
+            tabManager.paletteClosesWithoutFocusingPage = !focusingPage
+            tabManager.showCommandPalette = false
+            body()
         }
     }
 
