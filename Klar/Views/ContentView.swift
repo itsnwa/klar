@@ -218,8 +218,7 @@ private struct SidebarMaterial: View {
 /// Full screen leaves out the inset: the page goes edge to edge, square.
 ///
 /// A split view's panes are rounded each on their own (`WebViewContainerView`),
-/// with the radius the page's corners come to. The active one's ring is
-/// outside it, so it's drawn over the clip, not in it.
+/// with the radius the page's corners come to.
 ///
 /// SwiftUI applies this as a plain layer `cornerRadius` on the web views'
 /// container — no mask layer over the web content.
@@ -261,19 +260,6 @@ private struct ContentAreaShape: ViewModifier {
                     .padding(1)
             }
             .clipShape(shape)
-            .overlayPreferenceValue(SplitFocusedPaneKey.self) { pane in
-                if let pane {
-                    GeometryReader { proxy in
-                        let frame = proxy[pane]
-                        SplitFocusRing(cornerRadius: cornerRadius)
-                            .frame(width: frame.width, height: frame.height)
-                            .offset(x: frame.minX, y: frame.minY)
-                    }
-                    .allowsHitTesting(false)
-                    // On the pane that's active now at once, moving with it
-                    .transition(.identity)
-                }
-            }
             .padding(isInset ? Self.insets : EdgeInsets())
             .animation(.easeInOut(duration: 0.15), value: isInset)
             .containerShape(RoundedRectangle(cornerRadius: windowCornerRadius))

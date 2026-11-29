@@ -9,8 +9,7 @@ extension EnvironmentValues {
 /// The pages: each live tab's web view, filling the content area, or at its
 /// pane while it's in a split view, and the empty state for a tab on screen
 /// with no page; and, for the split view on screen, the gaps that resize its
-/// panes, a ring around the active one, and where a tab dragged onto a page
-/// would go.
+/// panes, and where a tab dragged onto a page would go.
 ///
 /// Observes the split views itself, so a gap being dragged updates this and
 /// nothing above it. Observes TabManager too, as BrowserView does: a tab
@@ -97,12 +96,10 @@ struct SplitPanesView: View {
                     SplitDividerHandle(divider: divider, splitViews: splitViews, layoutState: layoutState)
                         .layoutValue(key: SplitPaneRole.self, value: .divider(divider))
                 }
-                // Where the ring around the active pane goes, which is drawn
-                // outside the content area's clip (`SplitFocusRing`), and
-                // the command palette shows (`CommandPalettePlacement`),
-                // following the pane as it opens or moves
+                // Where the active pane is, for the command palette to show
+                // in (`CommandPalettePlacement`), following the pane as it
+                // opens or moves
                 Color.clear
-                    .anchorPreference(key: SplitFocusedPaneKey.self, value: .bounds) { $0 }
                     .onGeometryChange(for: CGRect.self) {
                         $0.frame(in: .named(CommandPaletteArea.coordinateSpace))
                     } action: { frame in
@@ -111,7 +108,7 @@ struct SplitPanesView: View {
                     .onDisappear {
                         paletteArea?.setFocusedPaneFrame(nil)
                     }
-                    .layoutValue(key: SplitPaneRole.self, value: .focusRing)
+                    .layoutValue(key: SplitPaneRole.self, value: .focusedPane)
             }
 
             if dropTarget != nil {
@@ -152,7 +149,7 @@ nonisolated private enum SplitPaneRole: LayoutValueKey {
     enum Role {
         case tab(UUID)
         case divider(SplitDividerID)
-        case focusRing
+        case focusedPane
         case dropPreview
     }
 }
@@ -188,7 +185,7 @@ nonisolated private struct SplitPaneAnimation {
 
 /// Places each page at its pane, or over the whole area when its tab is in
 /// no split view (hidden then, unless it's the active one), and the split
-/// view on screen's gap handles, focus ring and drop preview. A Layout, so
+/// view on screen's gap handles and drop preview. A Layout, so
 /// a new size (every frame of the sidebar sliding) places them again
 /// without re-running any view's body.
 ///
@@ -295,8 +292,8 @@ nonisolated private struct SplitPaneLayout: Layout {
                 frame = geometry.gaps[id].map {
                     id.axis == .horizontal ? $0.insetBy(dx: -overhang, dy: 0) : $0.insetBy(dx: 0, dy: -overhang)
                 } ?? .zero
-            case .focusRing?:
-                // Around the active pane as it moves
+            case .focusedPane?:
+                // On the active pane as it moves
                 frame = activeTabID.flatMap { tabFrames[$0] } ?? .zero
             case .dropPreview?:
                 // Fading out once the drag has left: where it was
@@ -602,42 +599,6 @@ private struct SplitDividerHandle: View {
             .onTapGesture(count: 2) {
                 splitViews.equalize(divider)
             }
-    }
-}
-
-/// The active pane of the split view on screen, for its ring
-struct SplitFocusedPaneKey: PreferenceKey {
-    static var defaultValue: Anchor<CGRect>? { nil }
-
-    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
-        value = value ?? nextValue()
-    }
-}
-
-/// Around the active tab's pane, so it's clear which page the keyboard,
-/// the URL bar and ⌘W act on: outside the page, a 1 pt shadow against
-/// it and a 1.5 pt highlight around that, monochrome as the sidebar's
-/// selection is (the accent is for where a dragged tab would go). Drawn
-/// over the content area rather than in it, whose shape would clip it
-/// along the window's edges.
-struct SplitFocusRing: View {
-    static let highlightWidth: CGFloat = 1.5
-    static let shadowWidth: CGFloat = 1
-
-    /// The pane's own, which the ring's corners are concentric with
-    let cornerRadius: CGFloat
-
-    var body: some View {
-        let outset = Self.highlightWidth + Self.shadowWidth
-        ZStack {
-            RoundedRectangle(cornerRadius: cornerRadius + outset, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.6), lineWidth: Self.highlightWidth)
-            RoundedRectangle(cornerRadius: cornerRadius + Self.shadowWidth, style: .continuous)
-                .strokeBorder(Color.black.opacity(0.6), lineWidth: Self.shadowWidth)
-                .padding(Self.highlightWidth)
-        }
-        .padding(-outset)
-        .allowsHitTesting(false)
     }
 }
 
