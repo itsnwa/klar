@@ -1,5 +1,11 @@
 [
   {
+    "version": "unreleased",
+    "improvements": [
+      "Pages on this Mac or your local network, like localhost or a server at home, are no longer marked Not secure."
+    ]
+  },
+  {
     "version": "1.5.1",
     "silent": true,
     "improvements": [

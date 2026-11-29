@@ -206,7 +206,7 @@ private struct WebsiteSettingsPanel: View {
         switch model.connection {
         case .notSecure:
             PanelNote(color: .orange) {
-                Text("Anything you type on this page, like passwords or card numbers, can be read by others on your network.")
+                Text("The connection to this site isn’t encrypted. Avoid entering passwords or card details here.")
             }
         case .mixedContent:
             PanelNote(color: .orange) {
@@ -222,7 +222,7 @@ private struct WebsiteSettingsPanel: View {
                     .controlSize(.small)
                 }
             }
-        case .secure, .localFile, .none:
+        case .secure, .thisMac, .localNetwork, .localFile, .none:
             EmptyView()
         }
     }
@@ -342,7 +342,12 @@ private final class WebsiteSettingsModel: ObservableObject {
         case secure
         /// HTTPS, with parts of the page loaded over HTTP.
         case mixedContent
+        /// HTTP, to a site on the internet.
         case notSecure
+        /// HTTP, to this Mac or a private network (`HostLocation`): not marked
+        /// Not secure, as browsers don't.
+        case thisMac
+        case localNetwork
         /// A certificate error the user chose to visit anyway (SSLBypassManager).
         case untrustedCertificate
         case localFile
@@ -360,6 +365,8 @@ private final class WebsiteSettingsModel: ObservableObject {
             case .secure: return Presentation(symbol: "lock.fill", title: "Secure connection", color: .secondary)
             case .mixedContent: return Presentation(symbol: "lock.trianglebadge.exclamationmark.fill", title: "Not fully secure", color: .orange)
             case .notSecure: return Presentation(symbol: "lock.slash.fill", title: "Not secure", color: .orange)
+            case .thisMac: return Presentation(symbol: "desktopcomputer", title: "On this Mac", color: .secondary)
+            case .localNetwork: return Presentation(symbol: "network", title: "On your local network", color: .secondary)
             case .untrustedCertificate: return Presentation(symbol: "lock.slash.fill", title: "Certificate not trusted", color: .red)
             case .localFile: return Presentation(symbol: "doc.fill", title: "File on this Mac", color: .secondary)
             case .none: return nil
@@ -453,7 +460,12 @@ private final class WebsiteSettingsModel: ObservableObject {
             } else {
                 connection = .secure
             }
-        case "http": connection = .notSecure
+        case "http":
+            switch host.flatMap(HostLocation.init(host:)) {
+            case .thisMac: connection = .thisMac
+            case .privateNetwork: connection = .localNetwork
+            case .internet, nil: connection = .notSecure
+            }
         case "file": connection = .localFile
         default: connection = .none
         }

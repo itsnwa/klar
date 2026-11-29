@@ -174,20 +174,18 @@ final class SitePermissionsManager: ObservableObject {
     }
 
     /// Whether a page may ask: a secure one, as browsers count them — HTTPS,
-    /// or this Mac itself (`localhost`, `*.localhost`, 127.x.x.x, ::1) for
-    /// local development. Answers are kept by host, so an HTTP page — which
-    /// anyone on the network can change — never gets what its HTTPS site was
-    /// allowed. (Location is Klar's own bridge, offered to every page.)
+    /// or this Mac itself (`localhost`, `*.localhost`, a loopback address:
+    /// `HostLocation.thisMac`) for local development. Answers are kept by
+    /// host, so an HTTP page — which anyone on the network can change — never
+    /// gets what its HTTPS site was allowed. (Location is Klar's own bridge,
+    /// offered to every page.)
     nonisolated static func canAsk(from url: URL) -> Bool {
-        guard let host = url.host?.lowercased() else { return false }
+        guard url.host != nil else { return false }
         switch url.scheme {
         case "https":
             return true
         case "http":
-            return host == "localhost" || host.hasSuffix(".localhost")
-                || host == "::1" || host == "[::1]"
-                || (host.hasPrefix("127.") && host.split(separator: ".").count == 4
-                    && host.split(separator: ".").allSatisfy { UInt8($0) != nil })
+            return HostLocation(url: url) == .thisMac
         default:
             return false
         }

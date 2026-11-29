@@ -68,33 +68,12 @@ enum ExplorePreviews {
         }
     }
 
-    /// http or https, and not this Mac or the local network: no `localhost` or `.local` name, nor a loopback,
-    /// private, link-local or shared address. A public name that resolves to one isn't caught.
+    /// http or https, and not this Mac or a private network (`HostLocation`): no `localhost`, `.local` or
+    /// single-label name, nor a loopback, private, link-local or shared address. A public name that resolves to
+    /// one isn't caught.
     nonisolated static func isPublicWebAddress(_ url: URL) -> Bool {
-        guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https",
-              let host = url.host?.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[].")),
-              !host.isEmpty else { return false }
-        if host == "localhost" || host.hasSuffix(".localhost") || host.hasSuffix(".local") || host.hasSuffix(".internal")
-            || !host.contains(".") && !host.contains(":") {
-            return false
-        }
-        let parts = host.split(separator: ".").compactMap { UInt8($0) }
-        if parts.count == 4 {
-            switch (parts[0], parts[1]) {
-            case (0, _), (10, _), (127, _), (169, 254), (192, 168): return false
-            case (172, 16...31), (100, 64...127): return false
-            default: return true
-            }
-        }
-        if host.contains(":") {
-            // IPv6: loopback, unspecified, unique local (fc00::/7), link-local (fe80::/10), mapped IPv4
-            if host == "::1" || host == "::" || host.hasPrefix("fc") || host.hasPrefix("fd")
-                || host.hasPrefix("fe8") || host.hasPrefix("fe9") || host.hasPrefix("fea") || host.hasPrefix("feb")
-                || host.hasPrefix("::ffff:") {
-                return false
-            }
-        }
-        return true
+        guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else { return false }
+        return HostLocation(url: url) == .internet
     }
 
     /// Each page's image, nil for one with none

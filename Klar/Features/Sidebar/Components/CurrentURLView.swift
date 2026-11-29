@@ -39,9 +39,13 @@ struct CurrentURLView: View {
         if tab.url.hasPrefix("https://") {
             return .secure
         } else if tab.url.hasPrefix("http://") {
-            return .insecure
+            switch URL(string: tab.url).flatMap(HostLocation.init(url:)) {
+            case .thisMac: return .thisMac
+            case .privateNetwork: return .localNetwork
+            case .internet, nil: return .notSecure
+            }
         } else if tab.url.hasPrefix("file://") {
-            return .local
+            return .file
         }
         
         return .none
@@ -142,8 +146,13 @@ struct PrivateTabBadge: View {
 
 enum SecurityStatus {
     case secure
-    case insecure
-    case local
+    /// HTTP, to a site on the internet
+    case notSecure
+    /// HTTP, to this Mac or a private network (`HostLocation`), which isn't
+    /// marked Not secure
+    case thisMac
+    case localNetwork
+    case file
     case none
 }
 
@@ -156,10 +165,16 @@ struct SecurityIndicatorView: View {
       case .secure:
         Image(systemName: "lock.fill")
           .foregroundColor(.secondary.opacity(0.5))
-      case .insecure:
+      case .notSecure:
         Image(systemName: "lock.slash.fill")
           .foregroundColor(.orange)
-      case .local:
+      case .thisMac:
+        Image(systemName: "desktopcomputer")
+          .foregroundColor(.secondary.opacity(0.5))
+      case .localNetwork:
+        Image(systemName: "network")
+          .foregroundColor(.secondary.opacity(0.5))
+      case .file:
         Image(systemName: "doc.fill")
           .foregroundColor(.blue)
       case .none:

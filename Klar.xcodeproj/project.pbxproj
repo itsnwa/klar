@@ -244,6 +244,7 @@
 		EAE80233489275306B4DB38D /* SidebarDownloadsAppKitBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 607D4B2DFC55FC80DCFE959E /* SidebarDownloadsAppKitBridge.swift */; };
 		ECBCE0B697899AF37B0F1458 /* SavePasswordPromptView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E91C0DA77961F8DE5DB2382D /* SavePasswordPromptView.swift */; };
 		F0A5713BF8BB1753926FE6B8 /* DefaultBrowser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3962523AB227884E828492C6 /* DefaultBrowser.swift */; };
+		DC9C340FA1FF0392522B55C2 /* HostLocation.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC678164C41C54B06565B154 /* HostLocation.swift */; };
 		F2FA8FB4A5D59D8A0253B3E4 /* ApplePasswordsManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDB9D81E67E3BBB2EA5B2550 /* ApplePasswordsManager.swift */; };
 		FEA01A1C536DB54E0B54440D /* ExtensionCompatibility.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C47851EA33412C49488FB3F /* ExtensionCompatibility.swift */; };
 /* End PBXBuildFile section */
@@ -286,6 +287,7 @@
 		35A710509FE559DA87F884ED /* SidebarReadingListRowView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SidebarReadingListRowView.swift; sourceTree = "<group>"; };
 		3704E90FF27036CDAEDAF5B7 /* SidebarRowsView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SidebarRowsView.swift; sourceTree = "<group>"; };
 		3962523AB227884E828492C6 /* DefaultBrowser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DefaultBrowser.swift; sourceTree = "<group>"; };
+		FC678164C41C54B06565B154 /* HostLocation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostLocation.swift; sourceTree = "<group>"; };
 		3C8A346D5A05453410914225 /* SpacesSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpacesSettingsView.swift; sourceTree = "<group>"; };
 		3F6882B26B15C7E08C2D5D7E /* ExtensionManager+CloudSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ExtensionManager+CloudSync.swift"; sourceTree = "<group>"; };
 		48A2A7BC91E494F45C2A5A06 /* UpdateCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdateCommands.swift; sourceTree = "<group>"; };
@@ -907,6 +909,7 @@
 				B380DE3A2E0447CD0048F527 /* ErrorPageGenerator.swift */,
 				B380DE5D2E04B3DA0048F527 /* SharingService.swift */,
 				3962523AB227884E828492C6 /* DefaultBrowser.swift */,
+				FC678164C41C54B06565B154 /* HostLocation.swift */,
 				B306787C2E094A220041E1C5 /* DeepLinkHandler.swift */,
 				36EED97A421B2838FD1CDFB7 /* KlarSchemeHandler.swift */,
 			);
@@ -1665,6 +1668,7 @@
 				1F544801A4642A1D7102CF0D /* PopularSites.swift in Sources */,
 				B380DE5E2E04B3DA0048F527 /* SharingService.swift in Sources */,
 				F0A5713BF8BB1753926FE6B8 /* DefaultBrowser.swift in Sources */,
+				DC9C340FA1FF0392522B55C2 /* HostLocation.swift in Sources */,
 				B3717DD82DF2F60F00B5747A /* CustomTextField.swift in Sources */,
 				B3717DD92DF2F60F00B5747A /* SearchEngineRow.swift in Sources */,
 				B3717DF12DF2FE1000B5747A /* BrowserTab.swift in Sources */,
