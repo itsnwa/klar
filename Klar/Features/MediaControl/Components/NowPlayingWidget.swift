@@ -546,16 +546,23 @@ private struct NowPlayingItem: View {
     @ObservedObject private var mediaManager = MediaControlManager.shared
     @State private var isHovering = false
 
+    /// The video's inset in its card
+    private static let previewInset: CGFloat = 6
+    /// The card's, around the video's (`MiniPlayerHostView`, 12)
+    private static let previewCornerRadius: CGFloat = 12 + previewInset
+
     var body: some View {
         Group {
             switch style {
             case .preview:
-                // The video as wide as the card, its corners the card's
                 VStack(spacing: 0) {
                     if let preview {
                         MiniPlayerView(tabId: tab.id, videoRect: preview, isLive: isPreviewLive)
                             .frame(maxWidth: .infinity)
                             .frame(height: 120)
+                            // 6 inside the card, its corners concentric
+                            // with the card's
+                            .padding([.horizontal, .top], Self.previewInset)
                     }
                     rowContent
                         .padding(.vertical, 8)
@@ -572,9 +579,10 @@ private struct NowPlayingItem: View {
                 isHovering = hovering
             }
         }
-        // As round as a tab row's, and the preview's
+        // A row as round as a tab row; the preview's card around its
+        // video's corners
         .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
+            RoundedRectangle(cornerRadius: style == .preview ? Self.previewCornerRadius : 12, style: .continuous)
                 .fill(Color.primary.opacity(isHovering ? 0.1 : 0))
         )
         .contextMenu { menu }
