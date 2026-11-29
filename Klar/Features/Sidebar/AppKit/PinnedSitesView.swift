@@ -708,6 +708,10 @@ final class PinnedSitesView: NSView {
         visitingTileID = visitor
         let index = insertionIndex(at: convert(sender.draggingLocation, from: nil))
         if dropIndex != index || isNewVisitor {
+            // A tap on the trackpad as the tiles make room somewhere else
+            if dropIndex != index {
+                NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+            }
             dropIndex = index
             updateSlotCount()
             layoutSlots(animated: true)

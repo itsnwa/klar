@@ -2445,6 +2445,10 @@ final class SidebarRowsView: NSView {
 
     private func setDropTarget(_ target: DropTarget?) {
         guard target != dropTarget else { return }
+        // A tap on the trackpad as the rows make room somewhere else
+        if let target, target.zone != dropTarget?.zone {
+            NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+        }
         dropTarget = target
         layOutForDrop()
     }
