@@ -1,6 +1,7 @@
 [
   {
-    "version": "unreleased",
+    "version": "1.5.1",
+    "silent": true,
     "improvements": [
       "The command palette opens in the middle of the page, and in a split view it opens, smaller, in the pane you’re in, such as the new one after splitting a tab.",
       "⇧-click a tab in the sidebar to select every tab from the active one, or the last one you ⌘-clicked, down or up to it.",
