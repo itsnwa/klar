@@ -580,6 +580,7 @@ final class PinnedSitesView: NSView {
             }
         }
         SidebarContextMenuFactory.addSplitItems(menu, itemID: id, tabManager: tabManager)
+        SidebarContextMenuFactory.addMiniPlayerItem(menu, browserTabID: sidebarManager.sidebarToBrowserTabMapping[id])
         menu.addItem(.separator())
 
         SidebarContextMenuFactory.addCopyLinkItem(menu, url: tab.url, tabManager: tabManager)

@@ -7,6 +7,10 @@ class TabMediaState: ObservableObject {
     @Published var isMediaMuted: Bool = false
     @Published var isMediaPaused: Bool = false
     @Published var lastDetectionTime: Date = Date()
+    /// Left out of the Now Playing preview (its close button, or Hide Mini
+    /// Player) while what plays in it goes on, until it's shown again from
+    /// the tab's menu or the tab opens another page
+    @Published var isHiddenFromNowPlaying: Bool = false
 
     /// Whether this tab has active media (playing, paused, or muted)
     var hasActiveMedia: Bool {

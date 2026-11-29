@@ -54,6 +54,7 @@ enum SidebarContextMenuFactory {
                 tabManager.createNewTab(url: tab.url, inSpace: tab.collectionID, isPrivate: true)
             }
         }
+        addMiniPlayerItem(menu, browserTabID: sidebarManager.sidebarToBrowserTabMapping[tabID])
 
         menu.addItem(.separator())
 
@@ -271,6 +272,19 @@ enum SidebarContextMenuFactory {
         splitItem.isEnabled = tabManager.canSplitTab(sidebarItem: itemID)
         if tabManager.isInSplitView(sidebarItem: itemID) {
             addItem(menu, title: "Remove from Split") { tabManager.removeFromSplitView(sidebarItem: itemID) }
+        }
+    }
+
+    /// Hide Mini Player, or Show Mini Player for one hidden from it, for a
+    /// page with something playing, paused or muted (`NowPlayingWidget`):
+    /// where the mini player's close button is undone. `browserTabID` is
+    /// this window's page of the tab, nil for a saved tab not open here.
+    static func addMiniPlayerItem(_ menu: NSMenu, browserTabID: UUID?) {
+        let media = MediaControlManager.shared
+        guard let browserTabID, let state = media.tabMediaStates[browserTabID], state.hasActiveMedia else { return }
+        let isHidden = state.isHiddenFromNowPlaying
+        addItem(menu, title: isHidden ? "Show Mini Player" : "Hide Mini Player") {
+            media.setHiddenFromNowPlaying(!isHidden, for: browserTabID)
         }
     }
 
@@ -772,6 +786,7 @@ enum SidebarRegularTabContextMenuFactory {
                 tabManager.reopenTab(browserTab, isPrivate: !browserTab.isPrivate)
             }
         }
+        SidebarContextMenuFactory.addMiniPlayerItem(menu, browserTabID: browserTab.id)
 
         menu.addItem(.separator())
 

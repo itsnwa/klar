@@ -6,8 +6,9 @@
       "⇧-click a tab in the sidebar to select every tab from the active one, or the last one you ⌘-clicked, down or up to it.",
       "Pinching out to the sidebar’s overview blurs and shrinks your pinned sites along with your tabs.",
       "Tabs, groups and pinned sites in the sidebar press in a little as you click and hold them, and spring back as you let go.",
-      "Right-click the Now Playing preview in the sidebar to go to its tab, mute or pause it, or float its video in Picture in Picture; the preview lines up with your tabs.",
-      "A tab you select near the bottom of the sidebar stays in view as the Now Playing preview comes in under it."
+      "Right-click the mini player in the sidebar to go to its tab, mute or pause it, or float its video in Picture in Picture; it shows videos whole, at 16:9.",
+      "The × on the mini player hides it while the tab keeps playing, and Show Mini Player in the tab’s menu brings it back.",
+      "A tab you select near the bottom of the sidebar stays in view as the mini player comes in under it."
     ],
     "fixes": [
       "Close All, on the line above a space’s open tabs, shows its whole name.",

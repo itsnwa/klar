@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import WebKit
 
 // MARK: - Media Control Manager
@@ -127,16 +128,29 @@ class MediaControlManager: ObservableObject {
         }
     }
 
+    /// Leaves the tab out of the Now Playing preview, or shows it there
+    /// again; what plays in it goes on either way. The preview comes and
+    /// goes as it does when a tab starts or stops playing.
+    func setHiddenFromNowPlaying(_ isHidden: Bool, for tabId: UUID) {
+        let state = getTabMediaState(for: tabId)
+        guard state.isHiddenFromNowPlaying != isHidden else { return }
+        withAnimation(.easeInOut(duration: 0.2)) {
+            state.isHiddenFromNowPlaying = isHidden
+            objectWillChange.send()
+        }
+    }
+
     func cleanupTab(_ tabId: UUID) {
         tabMediaStates.removeValue(forKey: tabId)
     }
 
     /// The tab has loaded another page: what was paused from the Now
-    /// Playing widget went with the last one. The tab otherwise kept its
-    /// row there, with a play button for nothing.
+    /// Playing widget, or hidden from it, went with the last one. The tab
+    /// otherwise kept its row there, with a play button for nothing.
     func pageDidChange(for tabId: UUID) {
-        guard let state = tabMediaStates[tabId], state.isMediaPaused else { return }
+        guard let state = tabMediaStates[tabId], state.isMediaPaused || state.isHiddenFromNowPlaying else { return }
         state.isMediaPaused = false
+        state.isHiddenFromNowPlaying = false
         objectWillChange.send()
     }
     

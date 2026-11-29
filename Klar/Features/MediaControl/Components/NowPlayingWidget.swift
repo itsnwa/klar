@@ -462,7 +462,7 @@ struct NowPlayingWidget: View {
     private var mediaTabs: [(BrowserTab, TabMediaState)] {
         mediaManager.tabMediaStates
             .compactMap { (tabId, state) -> (BrowserTab, TabMediaState)? in
-                guard state.hasActiveMedia,
+                guard state.hasActiveMedia, !state.isHiddenFromNowPlaying,
                       !tabManager.splitViews.isVisible(tabId),
                       let tab = tabManager.tabs.first(where: { $0.id == tabId }),
                       // A locked private tab's page shows nowhere (PrivateTabLock)
@@ -558,8 +558,13 @@ private struct NowPlayingItem: View {
                 VStack(spacing: 0) {
                     if let preview {
                         MiniPlayerView(tabId: tab.id, videoRect: preview, isLive: isPreviewLive)
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 120)
+                            // 16:9 at any sidebar width, its height from
+                            // its width, however tall the sidebar is
+                            .aspectRatio(16 / 9, contentMode: .fit)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .overlay(alignment: .topTrailing) {
+                                hideButton
+                            }
                             // 6 inside the card, its corners concentric
                             // with the card's
                             .padding([.horizontal, .top], Self.previewInset)
@@ -588,27 +593,75 @@ private struct NowPlayingItem: View {
         .contextMenu { menu }
     }
 
-    /// Go to Tab, what plays in it, and its video out to Picture in Picture.
-    /// Only the preview has a video to float: Picture in Picture takes the
-    /// largest one playing, which the preview shows.
+    /// Hides the tab from the mini player, what plays in it going on: its
+    /// menu in the sidebar shows it again. Over the video's corner while
+    /// the pointer is over the card.
+    /// Only there while hovered: glass follows its place in the window, and
+    /// a hidden button's was worked out again on every frame of the sidebar
+    /// sliding in or out.
+    private var hideButton: some View {
+        ZStack {
+            if isHovering {
+                Button {
+                    mediaManager.setHiddenFromNowPlaying(true, for: tab.id)
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 10, weight: .bold))
+                        .frame(width: 22, height: 22)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .glassEffect(.regular, in: .circle)
+                .glassEffectTransition(.identity)
+                .padding(6)
+                .help("Hide Mini Player")
+                .transition(.opacity)
+            }
+        }
+        .animation(.easeInOut(duration: 0.15), value: isHovering)
+    }
+
+    /// Go to Tab, what plays in it, its video out to Picture in Picture, and
+    /// hiding it from the mini player. Only the preview has a video to
+    /// float: Picture in Picture takes the largest one playing, which the
+    /// preview shows.
     @ViewBuilder
     private var menu: some View {
         Button("Go to Tab") {
             tabManager.switchToTab(tab)
         }
         Divider()
-        Button(state.isMediaMuted ? "Unmute" : "Mute") {
+        Button {
             mediaManager.toggleMute(for: tab.id)
+        } label: {
+            menuLabel(state.isMediaMuted ? "Unmute" : "Mute",
+                      symbol: state.isMediaMuted ? "speaker.wave.2" : "speaker.slash")
         }
-        Button(state.isMediaPaused ? "Resume" : "Pause") {
+        Button {
             mediaManager.togglePause(for: tab.id)
+        } label: {
+            menuLabel(state.isMediaPaused ? "Resume" : "Pause",
+                      symbol: state.isMediaPaused ? "play" : "pause")
         }
         if preview != nil {
             Divider()
-            Button("Float Video") {
+            Button {
                 mediaManager.enterPictureInPicture(for: tab.id)
+            } label: {
+                menuLabel("Float Video", symbol: "pip.enter")
             }
         }
+        Divider()
+        Button("Hide Mini Player") {
+            mediaManager.setHiddenFromNowPlaying(true, for: tab.id)
+        }
+    }
+
+    /// A menu item's title with its symbol, which menus built with the
+    /// macOS 27 SDK leave out unless the item asks for it
+    private func menuLabel(_ title: String, symbol: String) -> some View {
+        Label(title, systemImage: symbol)
+            .labelStyle(.titleAndIcon)
     }
 
     private var rowContent: some View {
