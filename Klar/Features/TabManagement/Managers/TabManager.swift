@@ -730,6 +730,46 @@ class TabManager: ObservableObject {
     /// place with its back/forward list, a saved tab or pinned site selected
     /// again. Not an empty tab or pane, which leave nothing to bring back.
     func closeTabUndoably(_ tab: BrowserTab) {
+        askPagesBeforeClosing([tab]) { [weak self] tabs in
+            if let tab = tabs.first {
+                self?.closeTabUndoablyNow(tab)
+            }
+        }
+    }
+
+    /// Asks the pages of tabs closed by hand, one at a time, whether they
+    /// may close: a page that asks before it's left (`beforeunload`), the
+    /// person having used it, may ask them (`CustomWKUIDelegate`'s sheet).
+    /// Then `close` with those that may, the others staying open. A page
+    /// with nothing to ask answers at once, so without any such page the
+    /// tabs close right away, as before. Not asked: a tab without a page
+    /// (suspended, unloaded), a pinned site (⌘W leaves its page loaded),
+    /// a locked private tab.
+    func askPagesBeforeClosing(_ tabsToAsk: [BrowserTab], then close: @escaping @MainActor ([BrowserTab]) -> Void) {
+        var remaining = tabsToAsk[...]
+        var mayClose: [BrowserTab] = []
+        func askNext() {
+            guard let tab = remaining.popFirst() else {
+                close(mayClose)
+                return
+            }
+            guard sidebarManager?.isPinnedSite(browserTabID: tab.id) != true,
+                  let coordinator = TabWebViewCoordinator.coordinator(for: tab.id) else {
+                mayClose.append(tab)
+                askNext()
+                return
+            }
+            coordinator.askPageBeforeClosing { answer in
+                if answer {
+                    mayClose.append(tab)
+                }
+                askNext()
+            }
+        }
+        askNext()
+    }
+
+    private func closeTabUndoablyNow(_ tab: BrowserTab) {
         guard tabs.contains(where: { $0 === tab }) else { return }
         let undoManager = windowUndoManager
         if let sidebarManager, let savedTabID = sidebarManager.browserToSidebarTabMapping[tab.id] {
@@ -759,9 +799,16 @@ class TabManager: ObservableObject {
     /// go through the others on the way. One ⌘Z (Undo Close Tabs) opens the
     /// regular and private ones again where they were, in their groups.
     func closeTabsUndoably(_ tabsToClose: [BrowserTab]) {
+        askPagesBeforeClosing(tabsToClose) { [weak self] tabs in
+            self?.closeTabsUndoablyNow(tabs)
+        }
+    }
+
+    private func closeTabsUndoablyNow(_ tabsToClose: [BrowserTab]) {
+        // Still open: one may have closed meanwhile, while a page asked
         let closing = tabsToClose.filter { tab in tabs.contains { $0 === tab } }
         guard closing.count > 1 else {
-            if let tab = closing.first { closeTabUndoably(tab) }
+            if let tab = closing.first { closeTabUndoablyNow(tab) }
             return
         }
         let shownID = activeTabId

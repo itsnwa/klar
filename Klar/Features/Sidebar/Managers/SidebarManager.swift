@@ -376,6 +376,21 @@ class SidebarManager: ObservableObject {
     func unloadTab(withID id: UUID) {
         sidebarTabManager.unloadTab(withID: id)
     }
+
+    /// Unloads a saved tab the person unloaded (its row's minus button,
+    /// Unload Tab), its page in this window asked first, as one closed by
+    /// hand is (`TabManager.askPagesBeforeClosing`): it may ask to stay.
+    func unloadTabByHand(withID id: UUID) {
+        guard let tabManager, let browserTabID = sidebarToBrowserTabMapping[id],
+              let browserTab = tabManager.tabs.first(where: { $0.id == browserTabID }) else {
+            unloadTab(withID: id)
+            return
+        }
+        tabManager.askPagesBeforeClosing([browserTab]) { [weak self] mayClose in
+            guard !mayClose.isEmpty else { return }
+            self?.unloadTab(withID: id)
+        }
+    }
     
     func loadTab(withID id: UUID) {
         sidebarTabManager.loadTab(withID: id)

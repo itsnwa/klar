@@ -88,7 +88,7 @@ enum SidebarContextMenuFactory {
         menu.addItem(.separator())
 
         if isOpenHere {
-            addItem(menu, title: "Unload Tab") { sidebarManager.unloadTab(withID: tabID) }
+            addItem(menu, title: "Unload Tab") { sidebarManager.unloadTabByHand(withID: tabID) }
         }
         addItem(menu, title: "Remove from Sidebar") { sidebarManager.removeTab(withID: tabID) }
     }

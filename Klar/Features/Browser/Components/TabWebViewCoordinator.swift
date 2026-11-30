@@ -1978,6 +1978,36 @@ class TabWebViewCoordinator: NSObject, ObservableObject, WKNavigationDelegate, W
         allTabCoordinators[tabId]?.value
     }
 
+    /// Whether the page may close, closed by hand: its `beforeunload` may
+    /// ask the person first (`CustomWKUIDelegate.askPageBeforeClosing`).
+    /// A locked private tab closes without asking, as without unlocking.
+    func askPageBeforeClosing(answer: @escaping @MainActor (Bool) -> Void) {
+        guard !isCleanedUp, !tab.isLocked else {
+            answer(true)
+            return
+        }
+        uiDelegate.askPageBeforeClosing(webView, answer: answer)
+    }
+
+    /// The person stayed on the page as it was about to leave. An address
+    /// Klar loaded (typed, from the palette) is still WebKit's pending one
+    /// though it never loaded: the web view's `url`, so the tab's, and in
+    /// its `interactionState`, which Undo Close Tab or a suspended tab
+    /// would then open. Replacing the page's history entry with itself
+    /// clears it (a same-document navigation), with no new entry, in
+    /// Klar's content world; `updateURL` then follows.
+    func pageStayed() {
+        guard !isCleanedUp, let current = webView.backForwardList.currentItem?.url,
+              webView.url != current else { return }
+        // `true`: undefined, replaceState's result, comes back as an error
+        webView.evaluateJavaScript("history.replaceState(history.state, '', location.href); true",
+                                   in: nil, in: .defaultClient) { [isPrivate = tab.isPrivate] result in
+            if case .failure(let error) = result {
+                logError(.webView, "Couldn't put the page's address back after staying on it: \(error)", isPrivate: isPrivate)
+            }
+        }
+    }
+
     /// Block trackers, or a site allowed or blocked again: each open tab
     /// follows for its page's site from its next load. Popups follow their
     /// opener.

@@ -599,6 +599,11 @@ class CustomWKUIDelegate: NSObject, WKUIDelegate {
     // Handle popup close requests from JavaScript
     func webViewDidClose(_ webView: WKWebView) {
         logDebug(.webView, "WebView did close called")
+        // The page let go of a close it was asked about: whoever closes it goes on
+        if closeAnswer != nil, closingWebView === webView {
+            answerClose(true)
+            return
+        }
         // Popup-window path (sized window.open) — close the hosting NSWindow.
         if let window = webView.window,
            popupWebViews.contains(webView) {
@@ -722,6 +727,93 @@ class CustomWKUIDelegate: NSObject, WKUIDelegate {
         printCompletions.removeValue(forKey: ObjectIdentifier(operation))?()
     }
 
+    // MARK: - Leaving a Page
+
+    /// The page being asked whether it may close (`askPageBeforeClosing`),
+    /// and who's waiting on the answer
+    private weak var closingWebView: WKWebView?
+    private var closeAnswer: (@MainActor (Bool) -> Void)?
+
+    /// Asks the page whether it may close, as one closed by hand is: its
+    /// `beforeunload`, which may ask the person (`runBeforeUnloadConfirmPanel`).
+    /// `answer` comes at once for a page with nothing to ask; otherwise
+    /// once the page lets go (WebKit's `webViewDidClose`, also when the
+    /// page doesn't answer within WebKit's time limit) or the person cancels.
+    func askPageBeforeClosing(_ webView: WKWebView, answer: @escaping @MainActor (Bool) -> Void) {
+        // Already asked, its question maybe on screen: this close waits for that one
+        guard closeAnswer == nil else {
+            answer(false)
+            return
+        }
+        let selector = NSSelectorFromString("_tryClose")
+        guard webView.responds(to: selector) else {
+            answer(true)
+            return
+        }
+        typealias TryClose = @convention(c) (AnyObject, Selector) -> Bool
+        let tryClose = unsafeBitCast(webView.method(for: selector), to: TryClose.self)
+        // Set first: WebKit may call back before it returns
+        closingWebView = webView
+        closeAnswer = answer
+        if tryClose(webView, selector) {
+            // No beforeunload handler: nothing to ask
+            closingWebView = nil
+            closeAnswer = nil
+            answer(true)
+        }
+    }
+
+    /// Hands the answer to whoever's waiting on it, once
+    private func answerClose(_ mayClose: Bool) {
+        guard let answer = closeAnswer else { return }
+        closeAnswer = nil
+        closingWebView = nil
+        answer(mayClose)
+    }
+
+    /// A page that asks before it's left (`beforeunload`), the person
+    /// having used it: before it navigates, reloads or closes. WebKit asks
+    /// its private UI delegate (`WKUIDelegatePrivate`) and, without one,
+    /// leaves without asking. The page's own message isn't shown (pages
+    /// can't word it), as in other browsers.
+    @objc(_webView:runBeforeUnloadConfirmPanelWithMessage:initiatedByFrame:completionHandler:)
+    func webView(_ webView: WKWebView, runBeforeUnloadConfirmPanelWithMessage message: String?, initiatedByFrame frame: WKFrameInfo?, completionHandler: @escaping @MainActor (Bool) -> Void) {
+        // A locked private tab's page shows nothing, and closes without unlocking
+        guard !isLocked, let window = webView.presentationWindow else {
+            completionHandler(true)
+            return
+        }
+        let isClosing = closeAnswer != nil && closingWebView === webView
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        if isClosing {
+            let title = webView.title ?? ""
+            alert.messageText = title.isEmpty ? "Close this tab?" : "Close “\(title)”?"
+            alert.addButton(withTitle: "Close Tab")
+            alert.addButton(withTitle: "Cancel")
+        } else {
+            alert.messageText = "Leave this page?"
+            alert.addButton(withTitle: "Leave Page")
+            alert.addButton(withTitle: "Stay on Page").keyEquivalent = "\u{1b}"
+        }
+        if let host = frame?.securityOrigin.host ?? webView.url?.host(), !host.isEmpty {
+            alert.informativeText = "Changes you made on \(host) may not be saved."
+        } else {
+            alert.informativeText = "Changes you made may not be saved."
+        }
+        alert.beginSheetModal(for: window) { [weak self, weak webView] response in
+            let leaves = response == .alertFirstButtonReturn
+            completionHandler(leaves)
+            guard !leaves, let self else { return }
+            if isClosing {
+                self.answerClose(false)
+            } else if let webView, let coordinator = TabWebViewCoordinator.coordinator(for: self.tabId),
+                      coordinator.webView === webView {
+                coordinator.pageStayed()
+            }
+        }
+    }
+
     // MARK: - Saving Files
 
     /// The PDF viewer's download button. WebKit hands its private UI
@@ -804,6 +896,13 @@ class CustomWKUIDelegate: NSObject, WKUIDelegate {
         // WebKit expects its print completion handlers back
         for completion in printCompletions.values {
             completion()
+        }
+
+        // Its tab went another way while its page was being asked (a rule,
+        // another window): a close waiting on it isn't held up. Later, not
+        // from inside this teardown.
+        if let closeAnswer {
+            DispatchQueue.main.async { closeAnswer(true) }
         }
 
         // Note: No location manager cleanup needed - handled by per-tab JavaScript bridge

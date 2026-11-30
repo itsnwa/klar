@@ -102,7 +102,7 @@ struct TabRow: View {
                 } else {
                     // Minus button for loaded saved tabs (unloads the tab)
                     CompactButton(action: {
-                        sidebarManager.unloadTab(withID: sidebarTab.id)
+                        sidebarManager.unloadTabByHand(withID: sidebarTab.id)
                     }) {
                         Image(systemName: "minus")
                             .font(.system(size: 10))

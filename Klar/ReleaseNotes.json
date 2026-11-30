@@ -8,7 +8,8 @@
     "fixes": [
       "A tab in the background that isn’t playing anything lets go of your speakers, so your Mac can sleep, and unmuting a tab only brings back the sound you muted.",
       "The download button in the toolbar over a PDF saves it to your downloads.",
-      "Links meant to download a file, and files a site sends as downloads, save to your downloads instead of opening in the tab, also in popup windows, and Download Linked File and Download Video in a page’s menu save the file."
+      "Links meant to download a file, and files a site sends as downloads, save to your downloads instead of opening in the tab, also in popup windows, and Download Linked File and Download Video in a page’s menu save the file.",
+      "Pages you’ve typed into ask before you leave, reload or close them, so you don’t lose what you wrote."
     ]
   },
   {

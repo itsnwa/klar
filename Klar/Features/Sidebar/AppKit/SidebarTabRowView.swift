@@ -909,7 +909,7 @@ final class SidebarTabRowView: NSView, NSTextFieldDelegate {
             if isCurrentlyUnloaded {
                 sidebarManager?.removeTab(withID: tabID)
             } else {
-                sidebarManager?.unloadTab(withID: tabID)
+                sidebarManager?.unloadTabByHand(withID: tabID)
             }
         }
     }
