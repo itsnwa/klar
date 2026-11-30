@@ -228,6 +228,17 @@ class CustomWKUIDelegate: NSObject, WKUIDelegate {
             decisionHandler(allowed ? .grant : .deny)
         }
     }
+
+    /// Screen sharing (getDisplayMedia): the system's picker, which asks
+    /// every time, so there's no answer of Klar's own to keep. Answered
+    /// Screen or Window, it offers both. Not from a locked private tab,
+    /// whose page can't show anything (PrivateTabLock). Private
+    /// (WKUIDelegatePrivate; the decision is WKDisplayCapturePermissionDecision:
+    /// deny 0, screen 1, window 2).
+    @objc(_webView:requestDisplayCapturePermissionForOrigin:initiatedByFrame:withSystemAudio:decisionHandler:)
+    func webView(_ webView: WKWebView, decideDisplayCaptureFor origin: WKSecurityOrigin, initiatedByFrame frame: WKFrameInfo, withSystemAudio: Bool, decisionHandler: @escaping @MainActor (Int) -> Void) {
+        decisionHandler(isLocked ? 0 : 1)
+    }
     
     // MARK: - New Window/Tab Handling with OAuth Support
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {

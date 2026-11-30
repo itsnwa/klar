@@ -87,6 +87,10 @@ private struct WebsiteSettingsPanel: View {
                             }
                             permissionRow(permission, host: host)
                         }
+                        if model.isSharingScreen {
+                            Divider().padding(.leading, 36)
+                            screenSharingRow
+                        }
                     }
                 }
             }
@@ -255,16 +259,32 @@ private struct WebsiteSettingsPanel: View {
 
     // MARK: Permissions
 
+    private var inUseBadge: some View {
+        HStack(spacing: 4) {
+            Circle().frame(width: 6, height: 6)
+            Text("In use")
+        }
+        .font(.caption.weight(.medium))
+        .foregroundStyle(.green)
+    }
+
+    /// While the page shares a screen or window. There's nothing to answer:
+    /// the system's picker asks each time.
+    private var screenSharingRow: some View {
+        PanelRow(symbol: "rectangle.inset.filled.and.person.filled", title: "Screen sharing") {
+            HStack(spacing: 8) {
+                inUseBadge
+                Button("Stop") { model.stopSharingScreen() }
+                    .controlSize(.small)
+            }
+        }
+    }
+
     private func permissionRow(_ permission: SitePermission, host: String) -> some View {
         PanelRow(symbol: permission.symbol, title: permission.title) {
             HStack(spacing: 8) {
                 if model.isInUse(permission) {
-                    HStack(spacing: 4) {
-                        Circle().frame(width: 6, height: 6)
-                        Text("In use")
-                    }
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.green)
+                    inUseBadge
                 }
                 Picker(permission.title, selection: Binding(
                     get: { permissions.decision(for: permission, on: host) },
@@ -378,6 +398,7 @@ private final class WebsiteSettingsModel: ObservableObject {
     @Published private(set) var canShowCertificate = false
     @Published private(set) var isCameraInUse = false
     @Published private(set) var isMicrophoneInUse = false
+    @Published private(set) var isSharingScreen = false
     @Published private(set) var zoom: CGFloat = 1
     /// The hosts the page's trackers were blocked from.
     @Published private(set) var blockedTrackers: Set<String> = []
@@ -386,6 +407,7 @@ private final class WebsiteSettingsModel: ObservableObject {
     private let tabManager: TabManager
     private weak var webView: WKWebView?
     private var observations: [NSKeyValueObservation] = []
+    private var screenSharingObserver: ScreenSharingObserver?
     private var trackersObserver: (any NSObjectProtocol)?
 
     init(tab: BrowserTab, tabManager: TabManager) {
@@ -405,6 +427,9 @@ private final class WebsiteSettingsModel: ObservableObject {
             webView.observe(\.cameraCaptureState) { view, _ in changed(view) },
             webView.observe(\.microphoneCaptureState) { view, _ in changed(view) }
         ]
+        screenSharingObserver = ScreenSharingObserver(webView) { [weak self] _ in
+            self?.refresh()
+        }
         trackersObserver = NotificationCenter.default.addMainObserver(forName: .trackersBlockedDidChange, object: webView) { [weak self] _ in
             self?.refresh()
         }
@@ -473,6 +498,7 @@ private final class WebsiteSettingsModel: ObservableObject {
         setIfChanged(\.canShowCertificate, url?.scheme == "https" && webView?.serverTrust != nil)
         setIfChanged(\.isCameraInUse, (webView?.cameraCaptureState ?? .none) != .none)
         setIfChanged(\.isMicrophoneInUse, (webView?.microphoneCaptureState ?? .none) != .none)
+        setIfChanged(\.isSharingScreen, webView?.isSharingScreen ?? false)
         setIfChanged(\.zoom, webView?.pageZoom ?? 1)
         setIfChanged(\.blockedTrackers, TabWebViewCoordinator.coordinator(for: tab.id)?.blockedTrackerHosts ?? [])
     }
@@ -495,6 +521,10 @@ private final class WebsiteSettingsModel: ObservableObject {
         case .microphone: webView.setMicrophoneCaptureState(.none, completionHandler: nil)
         case .location: break
         }
+    }
+
+    func stopSharingScreen() {
+        webView?.stopSharingScreen()
     }
 
     /// Lets the site's trackers load, or blocks them again, and reloads the

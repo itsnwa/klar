@@ -223,3 +223,61 @@ final class SitePermissionsManager: ObservableObject {
         UserDefaults.standard.set(stored, forKey: Self.defaultsKey)
     }
 }
+
+// MARK: - Capture in use
+
+extension WKWebView {
+    /// Whether the page shares a screen or window (getDisplayMedia). There's
+    /// no question of Klar's own for it: WebKit shows the system's picker,
+    /// which asks every time. Private (`_displayCaptureState`, a
+    /// `WKMediaCaptureState`, observable with `ScreenSharingObserver`).
+    var isSharingScreen: Bool {
+        guard responds(to: Self.displayCaptureStateSelector) else { return false }
+        return (value(forKey: Self.displayCaptureStateKey) as? Int ?? 0) != WKMediaCaptureState.none.rawValue
+    }
+
+    /// Ends the page's screen sharing, as the system's Stop Sharing does:
+    /// its tracks end.
+    func stopSharingScreen() {
+        let selector = NSSelectorFromString("_setDisplayCaptureState:completionHandler:")
+        guard responds(to: selector) else { return }
+        typealias SetState = @convention(c) (AnyObject, Selector, Int, AnyObject?) -> Void
+        let setState = unsafeBitCast(method(for: selector), to: SetState.self)
+        setState(self, selector, WKMediaCaptureState.none.rawValue, nil)
+    }
+
+    /// A camera, microphone or screen in use: a call or a presentation the
+    /// page keeps going in the background.
+    var isCapturingMedia: Bool {
+        cameraCaptureState != .none || microphoneCaptureState != .none || isSharingScreen
+    }
+
+    fileprivate static let displayCaptureStateKey = "_displayCaptureState"
+    fileprivate static let displayCaptureStateSelector = NSSelectorFromString(displayCaptureStateKey)
+}
+
+/// Calls back when a web view starts or stops sharing its screen, until
+/// it's let go of. `_displayCaptureState` has no Swift key path.
+final class ScreenSharingObserver: NSObject {
+    private weak var webView: WKWebView?
+    private let changed: @MainActor (WKWebView) -> Void
+
+    init?(_ webView: WKWebView, changed: @escaping @MainActor (WKWebView) -> Void) {
+        guard webView.responds(to: WKWebView.displayCaptureStateSelector) else { return nil }
+        self.webView = webView
+        self.changed = changed
+        super.init()
+        webView.addObserver(self, forKeyPath: WKWebView.displayCaptureStateKey, options: [], context: nil)
+    }
+
+    isolated deinit {
+        webView?.removeObserver(self, forKeyPath: WKWebView.displayCaptureStateKey)
+    }
+
+    override nonisolated func observeValue(forKeyPath keyPath: String?, of object: Any?, change: [NSKeyValueChangeKey: Any]?, context: UnsafeMutableRawPointer?) {
+        MainActor.assumeIsolated {
+            guard let webView else { return }
+            changed(webView)
+        }
+    }
+}

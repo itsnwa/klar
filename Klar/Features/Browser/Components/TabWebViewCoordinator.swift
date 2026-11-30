@@ -678,31 +678,31 @@ class TabWebViewCoordinator: NSObject, ObservableObject, WKNavigationDelegate, W
     /// Whether the web view stays in the window while its tab is in the
     /// background (WebViewContainerView.setActive): a docked inspector sits
     /// next to it, playing media keeps rendering, and a call keeps its
-    /// camera and microphone. (The Now Playing preview borrows the web view
-    /// itself while it shows it.)
+    /// camera and microphone, and a presentation the screen it shares.
+    /// (The Now Playing preview borrows the web view itself while it shows
+    /// it.)
     var keepsWebViewInWindow: Bool {
         let mediaState = MediaControlManager.shared.tabMediaStates[tab.id]
         let isPlayingMuted = mediaState.map { $0.isMediaMuted && !$0.isMediaPaused } ?? false
-        return isInspectorOpen || tab.isPlayingMedia || isPlayingMuted
-            || webView.cameraCaptureState != .none || webView.microphoneCaptureState != .none
+        return isInspectorOpen || tab.isPlayingMedia || isPlayingMuted || webView.isCapturingMedia
     }
 
     /// Whether the page's Web Audio can be let go of while it's out of
     /// sight (the media control script asks, `AudioIdleMessageHandler`):
-    /// nothing audible from it for `interval`, and no camera or microphone
-    /// in use, since a call's silence isn't idle.
+    /// nothing audible from it for `interval`, and no camera, microphone or
+    /// screen sharing in use, since a call's silence isn't idle.
     func isAudioIdle(for interval: TimeInterval) -> Bool {
-        guard !tab.isPlayingMedia,
-              webView.cameraCaptureState == .none, webView.microphoneCaptureState == .none else { return false }
+        guard !tab.isPlayingMedia, !webView.isCapturingMedia else { return false }
         guard let lastAudibleAt else { return true }
         return Date().timeIntervalSince(lastAudibleAt) >= interval
     }
 
     /// Whether this tab's page can be taken down without losing something the
     /// user would miss: audible media (or media they muted from the
-    /// sidebar), a camera or microphone in use, an open inspector, windows it
-    /// opened that are still open, or edits — reported ones in editors and
-    /// frames, and form fields, which the page is asked about.
+    /// sidebar), a camera, microphone or screen sharing in use, an open
+    /// inspector, windows it opened that are still open, or edits — reported
+    /// ones in editors and frames, and form fields, which the page is asked
+    /// about.
     func checkSuspendable(_ completion: @escaping (Bool) -> Void) {
         let mediaState = MediaControlManager.shared.tabMediaStates[tab.id]
         let isPlayingMuted = mediaState.map { $0.isMediaMuted && !$0.isMediaPaused } ?? false
@@ -714,8 +714,7 @@ class TabWebViewCoordinator: NSObject, ObservableObject, WKNavigationDelegate, W
         } ?? false
         guard !isCleanedUp, !tab.isPlayingMedia, !isPlayingMuted, !isInspectorOpen,
               !Self.webViewsWithUnsavedEdits.contains(webView), !hasOpenChildTab, !uiDelegate.hasOpenPopups,
-              webView.cameraCaptureState == .none,
-              webView.microphoneCaptureState == .none else {
+              !webView.isCapturingMedia else {
             completion(false)
             return
         }
