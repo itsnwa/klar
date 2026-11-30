@@ -894,6 +894,50 @@ class CustomWKUIDelegate: NSObject, WKUIDelegate {
         window.makeKeyAndOrderFront(nil)
     }
 
+    // MARK: - Pointer Lock
+
+    /// What the pointer-lock toast says, to dismiss only that one as the lock ends
+    private static let pointerLockMessage = "Press Esc to show your pointer"
+
+    /// `element.requestPointerLock()`: games and 3D viewers taking the
+    /// pointer (WKUIDelegatePrivate; without it WebKit refuses). Only the
+    /// page on screen gets it: in the window in front, focused, and not a
+    /// locked private tab's. WebKit gives the pointer back on Escape (the
+    /// page's, `KeyboardHandler` leaves it to it) and as the page loses
+    /// focus or leaves the screen: another tab, the command palette, the
+    /// window going to the back.
+    @objc(_webViewDidRequestPointerLock:completionHandler:)
+    func webView(_ webView: WKWebView, didRequestPointerLock completionHandler: @escaping @MainActor (Bool) -> Void) {
+        guard !isLocked,
+              let window = webView.window, window.isKeyWindow,
+              !webView.isHiddenOrHasHiddenAncestor,
+              let responder = window.firstResponder as? NSView, responder.isDescendant(of: webView) else {
+            logDebug(.webView, "Refusing pointer lock for a page that isn't the one on screen")
+            completionHandler(false)
+            return
+        }
+        CustomWKWebView.pointerLockOwner = webView
+        completionHandler(true)
+        // A popup's page would have it shown in its opener's window
+        if !popupWebViews.contains(webView) {
+            BrowserWindowSession.owner(ofTab: tabId)?.tabManager.toastManager.showToast(
+                message: Self.pointerLockMessage, icon: "cursorarrow", duration: 3
+            )
+        }
+    }
+
+    /// The page gave the pointer back, or WebKit took it (Escape, focus lost)
+    @objc(_webViewDidLosePointerLock:)
+    func webViewDidLosePointerLock(_ webView: WKWebView) {
+        if CustomWKWebView.pointerLockOwner === webView {
+            CustomWKWebView.pointerLockOwner = nil
+        }
+        if let toastManager = BrowserWindowSession.owner(ofTab: tabId)?.tabManager.toastManager,
+           toastManager.isVisible, toastManager.message == Self.pointerLockMessage {
+            toastManager.dismiss()
+        }
+    }
+
     isolated deinit {
         // Clean up any remaining popup WebViews
         for observer in popupWindowObservers.values {

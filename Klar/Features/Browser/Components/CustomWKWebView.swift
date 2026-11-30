@@ -25,6 +25,11 @@ class CustomWKWebView: WKWebView {
     /// What the menu about to open was opened on, from WebKit's UI
     /// delegate, which is shown the menu first (`CustomWKUIDelegate`)
     var contextMenuHit: ContextMenuHit?
+
+    /// The page holding the pointer locked (`requestPointerLock()`, one
+    /// at a time), from its UI delegate: Escape is its own meanwhile
+    /// (`KeyboardHandler`), which gives the pointer back.
+    static weak var pointerLockOwner: WKWebView?
     
     override init(frame: CGRect, configuration: WKWebViewConfiguration) {
         super.init(frame: frame, configuration: configuration)

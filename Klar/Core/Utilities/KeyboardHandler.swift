@@ -151,6 +151,12 @@ class KeyboardHandler {
             return false
         }
 
+        // Escape gives back the pointer a page has locked (WebKit's own),
+        // not closing the Find panel open beside it
+        if keyCode == 53, let owner = CustomWKWebView.pointerLockOwner, owner.window === event.window {
+            return false
+        }
+
         // Check if command palette is open and we need to handle navigation
         if tabManager.showCommandPalette {
             switch keyCode {
