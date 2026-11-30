@@ -722,6 +722,31 @@ class CustomWKUIDelegate: NSObject, WKUIDelegate {
         printCompletions.removeValue(forKey: ObjectIdentifier(operation))?()
     }
 
+    // MARK: - Saving Files
+
+    /// The PDF viewer's download button. WebKit hands its private UI
+    /// delegate (`WKUIDelegatePrivate`) the document's bytes and drops the
+    /// click without one. They go into the downloads, under WebKit's name
+    /// for them, else the address's.
+    @objc(_webView:saveDataToFile:suggestedFilename:mimeType:originatingURL:)
+    func webView(_ webView: WKWebView, saveDataToFile data: Data?, suggestedFilename: String?, mimeType: String?, originatingURL: URL?) {
+        guard let data, !data.isEmpty else { return }
+        let mimeType = mimeType ?? ""
+        var filename = suggestedFilename ?? ""
+        if filename.isEmpty, let lastComponent = originatingURL?.lastPathComponent, lastComponent != "/" {
+            filename = lastComponent
+        }
+        if filename.isEmpty {
+            filename = "Document"
+        }
+        if (filename as NSString).pathExtension.isEmpty {
+            let fileExtension = DownloadManager.shared.fileExtension(forMimeType: mimeType.isEmpty ? "application/pdf" : mimeType)
+            filename += ".\(fileExtension)"
+        }
+        logDebug(.webView, "Saving \(filename) (\(mimeType)) from the page")
+        DownloadManager.shared.saveData(data, filename: filename, mimeType: mimeType, from: originatingURL)
+    }
+
     // MARK: - Context Menu
 
     /// WebKit shows its private UI delegate (`WKUIDelegatePrivate`) the

@@ -256,6 +256,23 @@ class DownloadManager: NSObject, ObservableObject {
         // Never the data URL itself: the item would hold the whole file as
         // its address for the session.
         let url = URL(string: originalUrl) ?? URL(string: "about:blank")!
+        saveDownload(filename: filename, mimeType: mimeType, from: url) {
+            Self.decodeDataURL(dataUrl)
+        }
+    }
+
+    /// A file WebKit hands over whole: the PDF viewer's download button.
+    /// Into the download folder and the list, as a blob download.
+    func saveData(_ data: Data, filename: String, mimeType: String, from url: URL?) {
+        saveDownload(filename: filename, mimeType: mimeType, from: url ?? URL(string: "about:blank")!) {
+            data
+        }
+    }
+
+    /// A download whose bytes are already here: its item shows at once, and
+    /// `contents` (decoding, if any) runs and the file is written off the
+    /// main thread.
+    private func saveDownload(filename: String, mimeType: String, from url: URL, contents: @escaping @Sendable () -> Data?) {
         let downloadItem = DownloadItem(url: url, filename: filename)
 
         // Update system icon based on MIME type and filename
@@ -272,8 +289,8 @@ class DownloadManager: NSObject, ObservableObject {
         let destinationURL = getUniqueFilename(for: downloadDirectory.appendingPathComponent(downloadItem.filename))
 
         DispatchQueue.global(qos: .userInitiated).async {
-            guard let data = Self.decodeDataURL(dataUrl) else {
-                logError(.general, "Failed to decode a data URL download")
+            guard let data = contents() else {
+                logError(.general, "Failed to decode a download's data")
                 DispatchQueue.main.async {
                     self.releaseDestination(destinationURL)
                     downloadItem.state = .failed
