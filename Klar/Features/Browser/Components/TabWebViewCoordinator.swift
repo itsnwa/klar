@@ -70,14 +70,13 @@ class TabWebViewCoordinator: NSObject, ObservableObject, WKNavigationDelegate, W
 
 
     /// Messages the page scripts post to this coordinator: background colour
-    /// updates, window drags, blob downloads and SSL bypass, plus the password
+    /// updates, window drags and SSL bypass, plus the password
     /// autofill bridge (content script in
     /// WebViewConfiguration.addAutofillBridgeScript, native side
     /// AutofillCoordinator.shared, routed via userContentController:didReceive:).
     private static let scriptMessageNames = [
         "backgroundColorUpdate",
         "windowDrag",
-        "blobDownload",
         "sslBypass",
         "autofillFieldFocused",
         "autofillIconClicked",
@@ -963,73 +962,22 @@ class TabWebViewCoordinator: NSObject, ObservableObject, WKNavigationDelegate, W
     private func decidePolicy(_ webView: WKWebView, for navigationAction: WKNavigationAction, decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
         let url = navigationAction.request.url?.absoluteString ?? "unknown"
         
-        // Handle blob URL downloads - these need special handling via JavaScript.
-        // Many sites (e.g. ElevenLabs) implement downloads by creating a transient
-        // <a download> element, clicking it, then removing it from the DOM before
-        // our JS gets a chance to inspect it — so we fetch the captured blob URL
-        // directly instead of looking it up by href. We also accept `.other` here
-        // because programmatic navigations like `location.href = blobUrl` don't
-        // fire as `.linkActivated`.
-        if url.hasPrefix("blob:") &&
-            (navigationAction.navigationType == .linkActivated ||
-             navigationAction.navigationType == .other) {
-            logDebug(.webView, "📥 Detected blob URL download attempt: \(url)")
-            decisionHandler(.cancel)
-
-            // JSON-encode the URL so embedded quotes/backslashes can't break the script.
-            let escapedUrl = (try? JSONSerialization.data(withJSONObject: [url]))
-                .flatMap { String(data: $0, encoding: .utf8) }
-                .map { String($0.dropFirst().dropLast()) } ?? url
-
-            let jsScript = """
-                (function() {
-                    const blobUrl = \(escapedUrl);
-
-                    // Best-effort filename hint: any matching <a download> still in DOM.
-                    let filename = '';
-                    for (const link of document.querySelectorAll('a[href^="blob:"]')) {
-                        if (link.href === blobUrl) {
-                            filename = link.download || link.getAttribute('download') || '';
-                            break;
-                        }
-                    }
-
-                    fetch(blobUrl)
-                        .then(r => r.blob())
-                        .then(blob => {
-                            const reader = new FileReader();
-                            reader.onloadend = function() {
-                                window.webkit.messageHandlers.blobDownload.postMessage({
-                                    dataUrl: reader.result,
-                                    filename: filename,
-                                    mimeType: blob.type || 'application/octet-stream',
-                                    size: blob.size,
-                                    originalBlobUrl: blobUrl
-                                });
-                            };
-                            reader.readAsDataURL(blob);
-                        })
-                        .catch(error => {
-                            console.error('Failed to download blob:', error);
-                        });
-                })();
-            """
-
-            webView.evaluateJavaScript(jsScript) { [isPrivate = tab.isPrivate] (result, error) in
-                if let error = error {
-                    logError(.webView, "Failed to execute blob download JavaScript: \(error)", isPrivate: isPrivate)
-                }
-            }
-            return
-        }
-        
         // Handle deep links and custom URL schemes
         if DeepLinkHandler.shared.shouldHandleAsDeepLink(url) {
             DeepLinkHandler.shared.handleDeepLink(url, from: webView)
             decisionHandler(.cancel)
             return
         }
-        
+
+        // A link with the download attribute: WebKit leaves it to us, and
+        // allowed, it opens the file in the tab instead (a PDF, an image).
+        // Before the saved tab's rule, which would open another site's in a
+        // new tab.
+        if navigationAction.shouldPerformDownload {
+            decisionHandler(.download)
+            return
+        }
+
         // Handle reload of error pages - redirect to original failed URL
         if isShowingErrorPage && url == "about:blank" && navigationAction.navigationType == .reload {
             if let originalURL = originalFailedURL, let originalURLObj = URL(string: originalURL) {
@@ -1108,33 +1056,31 @@ class TabWebViewCoordinator: NSObject, ObservableObject, WKNavigationDelegate, W
     }
     
     func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse, decisionHandler: @escaping @MainActor (WKNavigationResponsePolicy) -> Void) {
-        guard let url = navigationResponse.response.url else {
-            decisionHandler(.allow)
-            return
-        }
-        
-        let urlString = url.absoluteString
-        let mimeType = navigationResponse.response.mimeType ?? ""
-        
-        // Check if this is a downloadable file by examining the MIME type and file extension
-        let fileExtension = url.pathExtension.lowercased()
-        let isDownloadableFile = isDownloadableMimeType(mimeType) || isDownloadableFileExtension(fileExtension)
-        
-        if isDownloadableFile && navigationResponse.canShowMIMEType == false {
+        if navigationResponse.isDownload {
+            logDebug(.webView, "📥 Downloading \(navigationResponse.response.url?.absoluteString ?? "") (MIME: \(navigationResponse.response.mimeType ?? ""))")
             cancelledForDownload = true
             decisionHandler(.download)
             return
         }
-
-        // Also handle cases where the browser can't display the content type
-        if !navigationResponse.canShowMIMEType && !mimeType.isEmpty {
-            logDebug(.webView, "📥 Cannot display MIME type, starting download: \(urlString) (MIME: \(mimeType))")
-            cancelledForDownload = true
-            decisionHandler(.download)
-            return
-        }
-        
         decisionHandler(.allow)
+    }
+
+    /// A link with the download attribute (`decidePolicy`)
+    func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
+        DownloadManager.shared.setupWKDownload(download, fromTabId: nil)
+    }
+
+    /// WebKit's own Download Linked File, Download Image and Download Video
+    /// in the page's menu. It hands those over only to its private
+    /// navigation delegate (`WKNavigationDelegatePrivate`); without it they
+    /// have no delegate to say where they go, and never start.
+    @objc(_webView:contextMenuDidCreateDownload:)
+    func webView(_ webView: WKWebView, contextMenuDidCreate download: AnyObject) {
+        guard let download = download as? WKDownload else {
+            logError(.webView, "A download from the page's menu isn't a WKDownload: \(type(of: download))", isPrivate: tab.isPrivate)
+            return
+        }
+        DownloadManager.shared.setupWKDownload(download, fromTabId: nil)
     }
 
     func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
@@ -1266,48 +1212,6 @@ class TabWebViewCoordinator: NSObject, ObservableObject, WKNavigationDelegate, W
         }
     }
 
-    private func isDownloadableMimeType(_ mimeType: String) -> Bool {
-        let downloadableMimeTypes = [
-            "application/octet-stream",
-            "application/x-apple-diskimage",
-            "application/zip",
-            "application/x-zip-compressed",
-            "application/pdf",
-            "application/msword",
-            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-            "application/vnd.ms-excel",
-            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            "application/vnd.ms-powerpoint",
-            "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-            "application/x-rar-compressed",
-            "application/x-7z-compressed",
-            "application/x-tar",
-            "application/gzip",
-            "application/x-bzip2",
-            "application/x-debian-package",
-            "application/x-rpm",
-            "application/vnd.android.package-archive",
-            "application/x-msi",
-            "application/x-executable",
-            "application/x-dmg"
-        ]
-        
-        return downloadableMimeTypes.contains(mimeType.lowercased())
-    }
-    
-    private func isDownloadableFileExtension(_ fileExtension: String) -> Bool {
-        let downloadableExtensions = [
-            "dmg", "pkg", "zip", "rar", "7z", "tar", "gz", "bz2",
-            "exe", "msi", "deb", "rpm", "apk",
-            "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx",
-            "mp3", "mp4", "avi", "mov", "mkv", "flv", "wmv",
-            "jpg", "jpeg", "png", "gif", "bmp", "tiff", "svg",
-            "iso", "img", "bin", "app"
-        ]
-        
-        return downloadableExtensions.contains(fileExtension.lowercased())
-    }
-    
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
         // Check cleanup state before proceeding
         guard !isCleanedUp else { return }
@@ -2220,8 +2124,6 @@ class TabWebViewCoordinator: NSObject, ObservableObject, WKNavigationDelegate, W
         } else if message.name == "windowDrag" {
             guard isOwnPage else { return }
             handleWindowDragMessage(message.body)
-        } else if message.name == "blobDownload" {
-            handleBlobDownloadMessage(message.body)
         } else if message.name == "sslBypass" {
             guard isOwnPage else { return }
             handleSSLBypassMessage(message)
@@ -2325,36 +2227,6 @@ class TabWebViewCoordinator: NSObject, ObservableObject, WKNavigationDelegate, W
         // Note: KVO removeObserver can throw NSException but not Swift Error
         // The crash protection comes from removing from observerKeyPaths first
         webView.removeObserver(self, forKeyPath: keyPath, context: nil)
-    }
-    
-    private func handleBlobDownloadMessage(_ messageBody: Any) {
-        guard let messageDict = messageBody as? [String: Any],
-              let dataUrl = messageDict["dataUrl"] as? String else {
-            logError(.webView, "Invalid blob download message format", isPrivate: tab.isPrivate)
-            return
-        }
-
-        let mimeType = messageDict["mimeType"] as? String ?? "application/octet-stream"
-        let size = messageDict["size"] as? Int ?? 0
-        let originalBlobUrl = messageDict["originalBlobUrl"] as? String ?? ""
-
-        // The DOM hint is best-effort: ElevenLabs and friends remove the <a download>
-        // before our script runs, so we synthesize a name from the MIME type instead.
-        let providedFilename = (messageDict["filename"] as? String) ?? ""
-        let filename = providedFilename.isEmpty
-            ? "download.\(DownloadManager.shared.fileExtension(forMimeType: mimeType))"
-            : providedFilename
-
-        logDebug(.webView, "📥 Processing blob download: \(filename) (\(mimeType), \(size) bytes)")
-
-        DispatchQueue.main.async {
-            DownloadManager.shared.startDataURLDownload(
-                dataUrl: dataUrl,
-                filename: filename,
-                mimeType: mimeType,
-                originalUrl: originalBlobUrl
-            )
-        }
     }
     
     // MARK: - SSL Bypass Handling
@@ -2586,4 +2458,39 @@ extension WKNavigationAction {
     var opensInBackground: Bool {
         !modifierFlags.contains(.shift)
     }
+}
+
+extension WKNavigationResponse {
+    /// A file to download rather than a page to show, in a tab or a popup
+    /// window: one WebKit can't show (with a type, or a file name that
+    /// says what it is), or one the server sends as an attachment, which
+    /// WebKit would otherwise show when it can (text, a PDF, an image).
+    var isDownload: Bool {
+        if isAttachment {
+            return true
+        }
+        guard !canShowMIMEType else { return false }
+        if let mimeType = response.mimeType, !mimeType.isEmpty {
+            return true
+        }
+        let fileExtension = response.url?.pathExtension.lowercased() ?? ""
+        return Self.downloadExtensions.contains(fileExtension)
+    }
+
+    /// `Content-Disposition: attachment`, with or without a file name
+    private var isAttachment: Bool {
+        guard let disposition = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Disposition") else {
+            return false
+        }
+        return disposition.trimmingCharacters(in: .whitespaces).lowercased().hasPrefix("attachment")
+    }
+
+    private static let downloadExtensions: Set<String> = [
+        "dmg", "pkg", "zip", "rar", "7z", "tar", "gz", "bz2",
+        "exe", "msi", "deb", "rpm", "apk",
+        "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx",
+        "mp3", "mp4", "avi", "mov", "mkv", "flv", "wmv",
+        "jpg", "jpeg", "png", "gif", "bmp", "tiff", "svg",
+        "iso", "img", "bin", "app"
+    ]
 }

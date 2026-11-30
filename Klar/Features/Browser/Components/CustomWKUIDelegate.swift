@@ -831,7 +831,13 @@ extension CustomWKUIDelegate: WKNavigationDelegate {
             decisionHandler(.cancel)
             return
         }
-        
+
+        // A link with the download attribute, as in a tab
+        if navigationAction.shouldPerformDownload {
+            decisionHandler(.download)
+            return
+        }
+
         // Let popup windows handle their own navigation - no special callback detection
         if popupWebViews.contains(webView) {
             logDebug(.webView, "Navigation in popup: \(urlString)")
@@ -843,6 +849,28 @@ extension CustomWKUIDelegate: WKNavigationDelegate {
         }
 
         decisionHandler(.allow)
+    }
+
+    /// Files are downloaded as in a tab. Without this, WebKit dropped one
+    /// it can't show without a word.
+    func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse, decisionHandler: @escaping @MainActor (WKNavigationResponsePolicy) -> Void) {
+        decisionHandler(navigationResponse.isDownload ? .download : .allow)
+    }
+
+    func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
+        DownloadManager.shared.setupWKDownload(download, fromTabId: nil)
+    }
+
+    func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
+        DownloadManager.shared.setupWKDownload(download, fromTabId: nil)
+    }
+
+    /// Download Linked File and the like in a popup's menu, as in a tab's
+    /// (`TabWebViewCoordinator`)
+    @objc(_webView:contextMenuDidCreateDownload:)
+    func webView(_ webView: WKWebView, contextMenuDidCreate download: AnyObject) {
+        guard let download = download as? WKDownload else { return }
+        DownloadManager.shared.setupWKDownload(download, fromTabId: nil)
     }
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {

@@ -78,9 +78,6 @@ class WebViewConfiguration {
         // Add password autofill bridge — talks to AutofillCoordinator
         addAutofillBridgeScript(to: configuration)
 
-        // Intercept blob: anchor clicks before the site can remove the element
-        addBlobDownloadInterceptScript(to: configuration)
-
         // Report edits a reload would lose, so the tab isn't suspended
         addEditTrackingScript(to: configuration)
 
@@ -142,93 +139,6 @@ class WebViewConfiguration {
         configuration.userContentController.addUserScript(userScript)
     }
 
-    private func addBlobDownloadInterceptScript(to: WKWebViewConfiguration) {
-        // Two interception paths, because blob downloads come in two shapes:
-        //
-        //   (1) User clicks an <a download> that's actually in the DOM →
-        //       caught by the document-level capture-phase listener.
-        //
-        //   (2) Site synthesizes a detached <a download>, never appends it,
-        //       calls .click() programmatically, then drops it (the
-        //       ElevenLabs / file-saver.js pattern). Click events on detached
-        //       elements don't bubble anywhere — there's no document path —
-        //       so we patch HTMLAnchorElement.prototype.click directly.
-        //
-        // Both paths read `anchor.download` synchronously, then forward the
-        // blob to native via the existing `blobDownload` message handler.
-        let script = """
-        (function() {
-            if (window.__klarBlobInterceptInstalled) return;
-            window.__klarBlobInterceptInstalled = true;
-
-            function forwardBlobDownload(blobUrl, filename) {
-                fetch(blobUrl)
-                    .then(r => r.blob())
-                    .then(blob => {
-                        const reader = new FileReader();
-                        reader.onloadend = function() {
-                            window.webkit.messageHandlers.blobDownload.postMessage({
-                                dataUrl: reader.result,
-                                filename: filename,
-                                mimeType: blob.type || 'application/octet-stream',
-                                size: blob.size,
-                                originalBlobUrl: blobUrl
-                            });
-                        };
-                        reader.readAsDataURL(blob);
-                    })
-                    .catch(error => {
-                        console.error('Klar blob download failed:', error);
-                    });
-            }
-
-            // Path 1: real DOM clicks on blob anchors.
-            document.addEventListener('click', function(event) {
-                const anchor = event.target && event.target.closest
-                    ? event.target.closest('a[href^="blob:"]')
-                    : null;
-                if (!anchor) return;
-                const blobUrl = anchor.href;
-                const filename = anchor.download || anchor.getAttribute('download') || '';
-                event.preventDefault();
-                forwardBlobDownload(blobUrl, filename);
-            }, true);
-
-            // Path 2: programmatic .click() on detached blob anchors.
-            const origClick = HTMLAnchorElement.prototype.click;
-            HTMLAnchorElement.prototype.click = function() {
-                if (typeof this.href === 'string' && this.href.indexOf('blob:') === 0) {
-                    const blobUrl = this.href;
-                    const filename = this.download || this.getAttribute('download') || '';
-                    forwardBlobDownload(blobUrl, filename);
-                    return;
-                }
-                return origClick.apply(this, arguments);
-            };
-
-            // Path 3: synthetic click via dispatchEvent. file-saver and friends
-            // create a MouseEvent('click') and dispatch it on a detached anchor
-            // — bypasses both the document listener and the .click() patch.
-            const origDispatchEvent = EventTarget.prototype.dispatchEvent;
-            EventTarget.prototype.dispatchEvent = function(event) {
-                if (event && event.type === 'click' &&
-                    this instanceof HTMLAnchorElement &&
-                    typeof this.href === 'string' &&
-                    this.href.indexOf('blob:') === 0) {
-                    const blobUrl = this.href;
-                    const filename = this.download || this.getAttribute('download') || '';
-                    forwardBlobDownload(blobUrl, filename);
-                    return true;
-                }
-                return origDispatchEvent.apply(this, arguments);
-            };
-        })();
-        """
-
-        let userScript = WKUserScript(source: script, injectionTime: .atDocumentStart, forMainFrameOnly: false)
-        to.userContentController.addUserScript(userScript)
-    }
-    
     private func addGeolocationBridgeScript(to: WKWebViewConfiguration) {
         let script = """
         // Create a bridge for communicating with native Swift code

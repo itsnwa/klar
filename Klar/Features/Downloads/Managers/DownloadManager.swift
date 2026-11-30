@@ -249,31 +249,11 @@ class DownloadManager: NSObject, ObservableObject {
         downloadItem.finderProgress = nil
     }
 
-    /// A download the page made itself (a blob, handed over as a data
-    /// URL). Its item shows at once; decoding, possibly hundreds of MB,
-    /// and writing happen off the main thread.
-    func startDataURLDownload(dataUrl: String, filename: String, mimeType: String, originalUrl: String) {
-        // Never the data URL itself: the item would hold the whole file as
-        // its address for the session.
-        let url = URL(string: originalUrl) ?? URL(string: "about:blank")!
-        saveDownload(filename: filename, mimeType: mimeType, from: url) {
-            Self.decodeDataURL(dataUrl)
-        }
-    }
-
     /// A file WebKit hands over whole: the PDF viewer's download button.
-    /// Into the download folder and the list, as a blob download.
+    /// Its item shows at once, in the download folder and the list; the
+    /// file is written off the main thread.
     func saveData(_ data: Data, filename: String, mimeType: String, from url: URL?) {
-        saveDownload(filename: filename, mimeType: mimeType, from: url ?? URL(string: "about:blank")!) {
-            data
-        }
-    }
-
-    /// A download whose bytes are already here: its item shows at once, and
-    /// `contents` (decoding, if any) runs and the file is written off the
-    /// main thread.
-    private func saveDownload(filename: String, mimeType: String, from url: URL, contents: @escaping @Sendable () -> Data?) {
-        let downloadItem = DownloadItem(url: url, filename: filename)
+        let downloadItem = DownloadItem(url: url ?? URL(string: "about:blank")!, filename: filename)
 
         // Update system icon based on MIME type and filename
         if !filename.isEmpty {
@@ -289,15 +269,6 @@ class DownloadManager: NSObject, ObservableObject {
         let destinationURL = getUniqueFilename(for: downloadDirectory.appendingPathComponent(downloadItem.filename))
 
         DispatchQueue.global(qos: .userInitiated).async {
-            guard let data = contents() else {
-                logError(.general, "Failed to decode a download's data")
-                DispatchQueue.main.async {
-                    self.releaseDestination(destinationURL)
-                    downloadItem.state = .failed
-                }
-                return
-            }
-
             do {
                 try data.write(to: destinationURL, options: .withoutOverwriting)
                 let size = Int64(data.count)
@@ -322,17 +293,6 @@ class DownloadManager: NSObject, ObservableObject {
                 }
             }
         }
-    }
-
-    /// `data:[<mediatype>][;base64],<data>`: base64, or percent-encoded text.
-    nonisolated private static func decodeDataURL(_ dataUrl: String) -> Data? {
-        guard let comma = dataUrl.firstIndex(of: ",") else { return nil }
-        let header = dataUrl[..<comma]
-        let payload = dataUrl[dataUrl.index(after: comma)...]
-        if header.lowercased().hasSuffix(";base64") {
-            return Data(base64Encoded: Data(payload.utf8), options: .ignoreUnknownCharacters)
-        }
-        return String(payload).removingPercentEncoding.map { Data($0.utf8) }
     }
 
     // MARK: - Pause / Resume
