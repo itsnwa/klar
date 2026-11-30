@@ -343,18 +343,26 @@ class TabWebViewCoordinator: NSObject, ObservableObject, WKNavigationDelegate, W
             return
         }
         
-        // Handle file URLs with loadFileURL for better compatibility
         if url.isFileURL {
-            if FileManager.default.fileExists(atPath: url.path) {
-                let readAccessURL = url.deletingLastPathComponent()
-                webView.loadFileURL(url, allowingReadAccessTo: readAccessURL)
-            }
+            loadFile(url)
         } else {
             let request = URLRequest(url: url)
             webView.load(request)
         }
         
         tab.clearPendingNavigation()
+    }
+
+    /// A page on this Mac, with read access to its folder; one that isn't
+    /// there shows File Not Found, the address in the URL bar with it,
+    /// rather than the page before staying under an address it never loaded
+    private func loadFile(_ url: URL) {
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            logError(.webView, "🗂️ File does not exist at path: \(url.path)", isPrivate: tab.isPrivate)
+            showErrorPage(for: url.absoluteString, errorType: .fileNotFound)
+            return
+        }
+        webView.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
     }
     
     func loadPendingNavigation() {
@@ -375,25 +383,16 @@ class TabWebViewCoordinator: NSObject, ObservableObject, WKNavigationDelegate, W
             // Brief delay to allow WebView to reset
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
                 guard let self = self, !self.isCleanedUp else { return }
-                // Handle file URLs with loadFileURL for better compatibility
                 if url.isFileURL {
-                    let readAccessURL = url.deletingLastPathComponent()
-                    self.webView.loadFileURL(url, allowingReadAccessTo: readAccessURL)
+                    self.loadFile(url)
                 } else {
                     self.webView.load(URLRequest(url: url))
                 }
                 self.tab.clearPendingNavigation()
             }
         } else {
-            // Handle file URLs with loadFileURL for better compatibility
             if url.isFileURL {
-                if FileManager.default.fileExists(atPath: url.path) {
-                    let readAccessURL = url.deletingLastPathComponent()
-                    webView.loadFileURL(url, allowingReadAccessTo: readAccessURL)
-                } else {
-                    // File doesn't exist, clear pending navigation
-                    tab.clearPendingNavigation()
-                }
+                loadFile(url)
             } else {
                 webView.load(URLRequest(url: url))
             }
@@ -815,13 +814,8 @@ class TabWebViewCoordinator: NSObject, ObservableObject, WKNavigationDelegate, W
         
         DispatchQueue.main.async { [weak self] in
             guard let self = self, !self.isCleanedUp else { return }
-            // Handle file URLs with loadFileURL for better security and compatibility
             if url.isFileURL {
-                if FileManager.default.fileExists(atPath: url.path) {
-                    self.webView.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
-                } else {
-                    logError(.webView, "🗂️ File does not exist at path: \(url.path)", isPrivate: self.tab.isPrivate)
-                }
+                self.loadFile(url)
             } else {
                 self.webView.load(URLRequest(url: url))
             }

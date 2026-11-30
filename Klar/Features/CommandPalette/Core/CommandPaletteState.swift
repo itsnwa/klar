@@ -1713,12 +1713,9 @@ class CommandPaletteState: ObservableObject {
             return true
         }
         
-        // Handle file paths that look like local paths
-        if trimmedString.hasPrefix("/") || (trimmedString.contains("/") && 
-           (trimmedString.hasSuffix(".html") || trimmedString.hasSuffix(".htm") || 
-            trimmedString.hasSuffix(".txt") || trimmedString.hasSuffix(".pdf") || 
-            trimmedString.hasSuffix(".md") || trimmedString.hasSuffix(".js") || 
-            trimmedString.hasSuffix(".css") || trimmedString.hasSuffix(".json"))) {
+        // A path on this Mac, as `URLUtilities.formatURLForNavigation`
+        // reads one: a host's page ending in `.html` is a domain below
+        if trimmedString.hasPrefix("/") || trimmedString == "~" || trimmedString.hasPrefix("~/") {
             return true
         }
         

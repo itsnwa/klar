@@ -57,13 +57,13 @@ nonisolated struct URLUtilities {
             return formattedURL
         }
         
-        // Handle file paths that look like local paths (start with / or contain common file extensions)
-        if formattedURL.hasPrefix("/") || (formattedURL.contains("/") &&
-           (formattedURL.hasSuffix(".html") || formattedURL.hasSuffix(".htm") || 
-            formattedURL.hasSuffix(".txt") || formattedURL.hasSuffix(".pdf") || 
-            formattedURL.hasSuffix(".md") || formattedURL.hasSuffix(".js") || 
-            formattedURL.hasSuffix(".css") || formattedURL.hasSuffix(".json"))) {
-            return "file://" + (formattedURL.hasPrefix("/") ? "" : "/") + formattedURL
+        // A path on this Mac: only text that starts like one. A host's
+        // page typed without a scheme (`example.com/page.html`,
+        // `127.0.0.1:8771/plain.html`) ends in a file's extension too, and
+        // became `file:///example.com/…`
+        if formattedURL.hasPrefix("/") || formattedURL == "~" || formattedURL.hasPrefix("~/") {
+            let path = (formattedURL as NSString).expandingTildeInPath
+            return URL(fileURLWithPath: path).absoluteString
         }
         
         // Add protocol if missing
@@ -262,8 +262,9 @@ nonisolated struct URLUtilities {
             return true
         }
         
-        // Check for domain patterns (contains dots)
-        if trimmed.contains(".") {
+        // A domain: a dot in what comes before the path, so `docs/readme.md`
+        // is a search rather than `https://docs/readme.md`
+        if trimmed.prefix(while: { !"/?#".contains($0) }).contains(".") {
             return true
         }
         
