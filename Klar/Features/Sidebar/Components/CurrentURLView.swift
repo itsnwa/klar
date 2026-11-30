@@ -176,7 +176,7 @@ struct SecurityIndicatorView: View {
           .foregroundColor(.secondary.opacity(0.5))
       case .file:
         Image(systemName: "doc.fill")
-          .foregroundColor(.blue)
+          .foregroundColor(.secondary.opacity(0.5))
       case .none:
         Image(systemName: "magnifyingglass")
           .foregroundColor(.secondary.opacity(0.5))
