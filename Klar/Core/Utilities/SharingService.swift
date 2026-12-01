@@ -12,6 +12,30 @@ class SharingService {
         picker.show(relativeTo: view.bounds, of: view, preferredEdge: .minY)
     }
 
+    /// File › Share…: the page from the window's URL bar, the sidebar sliding
+    /// in, floating, first while it's hidden; without a URL bar, from the
+    /// top of the page
+    static func sharePage(_ url: String, title: String?, in session: BrowserWindowSession, from webView: NSView) {
+        let sidebar = session.sidebarStateManager
+        // Held open through the slide, until the picker holds it itself
+        FloatingSidebarBlocker.shared.beginBlocking(sidebar)
+        let needsReveal = !sidebar.isVisible && !sidebar.isFloating
+        if needsReveal {
+            sidebar.showFloating()
+        }
+        // Once the URL bar is where it slides to
+        DispatchQueue.main.asyncAfter(deadline: .now() + (needsReveal ? 0.3 : 0)) {
+            defer { FloatingSidebarBlocker.shared.endBlocking(sidebar) }
+            if let urlBar = AutofillAnchorRegistry.shared.urlBarView(in: session.window), urlBar.window != nil {
+                shareURL(url, title: title, from: urlBar)
+            } else if webView.window != nil {
+                let bounds = webView.bounds
+                let top = NSRect(x: bounds.midX, y: webView.isFlipped ? bounds.minY : bounds.maxY - 1, width: 1, height: 1)
+                makePicker(url: url, title: title).show(relativeTo: top, of: webView, preferredEdge: webView.isFlipped ? .maxY : .minY)
+            }
+        }
+    }
+
     private static func makePicker(url: String, title: String?) -> NSSharingServicePicker {
         let cleanResult = URLUtilities.removeTrackingParameters(from: url)
         let shareURL = cleanResult.cleanURL

@@ -420,9 +420,11 @@ class ToolbarManager: ObservableObject {
     }
 }
 
-/// File › New Window, New Tab and Close Window. Also hands SwiftUI's
-/// openWindow to `BrowserWindow`, for the Dock icon, links with every
-/// window closed, and the windows restored at launch.
+/// The File menu: New Window, Open File…, Open Location…, Open
+/// Actions… and Close Window, then Save As… and Share…, then Export as PDF…
+/// (the page's are `PageFileCommands`). Also hands SwiftUI's openWindow to
+/// `BrowserWindow`, for the Dock icon, links with every window closed, and
+/// the windows restored at launch.
 struct BrowserWindowCommands: Commands {
     @Environment(\.openWindow) private var openWindow
 
@@ -434,16 +436,53 @@ struct BrowserWindowCommands: Commands {
             }
             .keyboardShortcut("n", modifiers: .command)
 
-            Button("New Tab...") {
-                BrowserWindow.perform { _ = $0.tabManager.createNewTab() }
+            Button("Open File…") {
+                BrowserWindow.perform { PageFileCommands.openFile(in: $0) }
             }
-            .keyboardShortcut("t", modifiers: .command)
+            .keyboardShortcut("o", modifiers: .command)
+
+            // The command palette, for an address or a search
+            Button("Open Location…") {
+                BrowserWindow.perform { $0.tabManager.openCommandPaletteForNavigation() }
+            }
+            .keyboardShortcut("l", modifiers: .command)
+
+            // The command palette's actions (`PaletteActions`)
+            Button("Open Actions…") {
+                BrowserWindow.perform { $0.tabManager.openCommandPaletteForActions() }
+            }
+            .keyboardShortcut("k", modifiers: .command)
+
+            Divider()
 
             // Any window in front: a browser window, Settings, a popup
             Button("Close Window") {
                 NSApp.keyWindow?.performClose(nil)
             }
             .keyboardShortcut("w", modifiers: [.command, .shift])
+        }
+
+        // The page on screen
+        CommandGroup(replacing: .saveItem) {
+            Button("Save As…") {
+                BrowserWindow.perform { PageFileCommands.saveAs(in: $0) }
+            }
+            .keyboardShortcut("s", modifiers: [.command, .shift])
+
+            Divider()
+
+            Button {
+                BrowserWindow.perform { PageFileCommands.share(in: $0) }
+            } label: {
+                Label("Share…", systemImage: "square.and.arrow.up")
+            }
+            .labelStyle(.titleAndIcon)
+        }
+
+        CommandGroup(replacing: .importExport) {
+            Button("Export as PDF…") {
+                BrowserWindow.perform { PageFileCommands.exportAsPDF(in: $0) }
+            }
         }
     }
 }
@@ -548,15 +587,7 @@ struct KlarApp: App {
             UpdateCommands()
 
             BrowserWindowCommands()
-          
-            CommandGroup(replacing: .saveItem) {
-              // Hiding the close
-              Button("Open Command Palette") {
-                BrowserWindow.perform { $0.tabManager.openCommandPaletteForNavigation() }
-              }
-              .keyboardShortcut("l", modifiers: .command)
-            }
-            
+
             // Add Edit menu with Find commands. In another window
             // (Settings' search field, a popup's page) they're that window's.
             CommandGroup(after: .pasteboard) {
@@ -623,11 +654,6 @@ struct KlarApp: App {
               Button("Lock Private Tabs") {
                 PrivateTabLock.shared.lock()
               }
-
-              Button("Actions...") {
-                BrowserWindow.perform { $0.tabManager.openCommandPaletteForActions() }
-              }
-              .keyboardShortcut("k", modifiers: .command)
 
               // In another window (Settings, a popup, an extension's window,
               // the Web Inspector), ⌘W closes that window

@@ -173,9 +173,10 @@ extension CustomWKWebView {
 
 // MARK: - Save Page As
 
-/// Save Page As… and Save Frame As…: a save panel named after
-/// the page's title, in either format: a web archive (the page with its
-/// images, styles and scripts) or the page's source.
+/// Save Page As… and Save Frame As… (and File › Save As…, for the page):
+/// a save panel named after the page's title, in either format: a web
+/// archive (the page with its images, styles and scripts) or the page's
+/// source.
 final class PageSavePanel: NSObject {
     enum Format: Int, CaseIterable {
         case webArchive, pageSource
@@ -199,7 +200,8 @@ final class PageSavePanel: NSObject {
     private static var lastFormat: Format = .webArchive
 
     private let webView: WKWebView
-    private let frame: WKFrameInfo
+    /// Nil for the page
+    private let frame: WKFrameInfo?
     private let panel = NSSavePanel()
     private let formatButton = NSPopUpButton()
 
@@ -207,7 +209,7 @@ final class PageSavePanel: NSObject {
         Format(rawValue: formatButton.indexOfSelectedItem) ?? .webArchive
     }
 
-    init(webView: WKWebView, frame: WKFrameInfo) {
+    init(webView: WKWebView, frame: WKFrameInfo?) {
         self.webView = webView
         self.frame = frame
         super.init()
@@ -241,8 +243,14 @@ final class PageSavePanel: NSObject {
 
     /// The page's (or frame's) title, else its address's last part or host
     private var fileName: String {
-        let title = frame.isMainFrame ? webView.title : frame.privateValue(forKey: "_title") as? String
-        let url = frame.request.url
+        guard let frame, !frame.isMainFrame else {
+            return Self.fileName(title: webView.title, url: frame?.request.url ?? webView.url)
+        }
+        return Self.fileName(title: frame.privateValue(forKey: "_title") as? String, url: frame.request.url)
+    }
+
+    /// A file name for a page: its title, else its address's last part or host
+    static func fileName(title: String?, url: URL?) -> String {
         let name = [title, url?.lastPathComponent, url?.host()]
             .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
             .first { !$0.isEmpty && $0 != "/" } ?? "Untitled"
@@ -271,10 +279,10 @@ final class PageSavePanel: NSObject {
 
 extension WKWebView {
     /// The frame as a web archive (`_createWebArchiveForFrame:completionHandler:`;
-    /// without it, the page's)
-    func createWebArchive(of frame: WKFrameInfo, completion: @escaping @MainActor (Data?, Error?) -> Void) {
+    /// without it, or without a frame, the page's)
+    func createWebArchive(of frame: WKFrameInfo?, completion: @escaping @MainActor (Data?, Error?) -> Void) {
         let selector = NSSelectorFromString("_createWebArchiveForFrame:completionHandler:")
-        guard responds(to: selector) else {
+        guard let frame, responds(to: selector) else {
             createWebArchiveData { result in
                 switch result {
                 case .success(let data): completion(data, nil)
@@ -291,10 +299,10 @@ extension WKWebView {
 
     /// The frame's source: the page's as it came
     /// (`_getMainResourceDataWithCompletionHandler:`), a frame's from its
-    /// web archive, where it's the frame's markup
-    func pageSource(of frame: WKFrameInfo, completion: @escaping @MainActor (Data?, Error?) -> Void) {
+    /// web archive, where it's the frame's markup. Without a frame, the page's.
+    func pageSource(of frame: WKFrameInfo?, completion: @escaping @MainActor (Data?, Error?) -> Void) {
         let selector = NSSelectorFromString("_getMainResourceDataWithCompletionHandler:")
-        if frame.isMainFrame, responds(to: selector) {
+        if frame?.isMainFrame ?? true, responds(to: selector) {
             typealias GetMainResource = @convention(c) (NSObject, Selector, @escaping @convention(block) (NSData?, NSError?) -> Void) -> Void
             unsafeBitCast(method(for: selector), to: GetMainResource.self)(self, selector) { data, error in
                 completion(data as Data?, error)
@@ -306,6 +314,91 @@ extension WKWebView {
             let mainResource = archive?["WebMainResource"] as? [String: Any]
             completion(mainResource?["WebResourceData"] as? Data, error)
         }
+    }
+}
+
+// MARK: - File Menu
+
+/// File › Open File…, Save As…, Share… and Export as PDF…, for a browser
+/// window and the page on screen in it (its active tab: in a split view,
+/// the focused pane's)
+enum PageFileCommands {
+    /// What a page shows: text (HTML and source code among it), web
+    /// archives, PDFs, images, audio and video
+    private static let openableTypes: [UTType] = [.text, .webArchive, .pdf, .image, .audiovisualContent]
+
+    /// Each file picked in a new tab, as files opened from Finder are
+    static func openFile(in session: BrowserWindowSession) {
+        guard let window = session.window else { return }
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = false
+        panel.allowedContentTypes = openableTypes
+        panel.beginSheetModal(for: window) { response in
+            guard response == .OK else { return }
+            for url in panel.urls {
+                _ = session.tabManager.createNewTab(url: url.absoluteString)
+            }
+        }
+    }
+
+    /// The page in either format, as its context menu's Save Page As…
+    static func saveAs(in session: BrowserWindowSession) {
+        guard let page = pageOnScreen(in: session) else { return NSSound.beep() }
+        PageSavePanel(webView: page.webView, frame: nil).begin(in: page.window)
+    }
+
+    /// The share picker, from the URL bar
+    static func share(in session: BrowserWindowSession) {
+        guard let webView = pageOnScreen(in: session)?.webView, let url = webView.url else { return NSSound.beep() }
+        SharingService.sharePage(url.absoluteString, title: webView.title, in: session, from: webView)
+    }
+
+    /// The page as a PDF, in pages as it prints, saved where the panel says
+    static func exportAsPDF(in session: BrowserWindowSession) {
+        guard let page = pageOnScreen(in: session) else { return NSSound.beep() }
+        let webView = page.webView
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = PageSavePanel.fileName(title: webView.title, url: webView.url)
+        panel.allowedContentTypes = [.pdf]
+        panel.canSelectHiddenExtension = true
+        panel.beginSheetModal(for: page.window) { response in
+            guard response == .OK, let url = panel.url else { return }
+            // Once the panel's sheet is gone, for the progress sheet
+            DispatchQueue.main.async {
+                savePDF(of: webView, to: url)
+            }
+        }
+    }
+
+    /// The print operation without its panel, saving to the file
+    private static func savePDF(of webView: WKWebView, to url: URL) {
+        guard let window = webView.window else { return }
+        let printInfo = NSPrintInfo.shared.copy() as? NSPrintInfo ?? NSPrintInfo()
+        printInfo.jobDisposition = .save
+        printInfo.dictionary().setObject(url, forKey: NSPrintInfo.AttributeKey.jobSavingURL.rawValue as NSString)
+
+        let operation = webView.printOperation(with: printInfo)
+        operation.showsPrintPanel = false
+        operation.showsProgressPanel = true
+        if let title = webView.title, !title.isEmpty {
+            operation.jobTitle = title
+        }
+        // WebKit's printing view starts out empty, which prints blank pages
+        if let view = operation.view, view.frame.isEmpty {
+            view.frame = webView.bounds
+        }
+        operation.runModal(for: window, delegate: nil, didRun: nil, contextInfo: nil)
+    }
+
+    /// The page on screen and its window: not an empty tab's, a locked
+    /// private tab's or one whose web view isn't there yet
+    private static func pageOnScreen(in session: BrowserWindowSession) -> (webView: WKWebView, window: NSWindow)? {
+        let tabManager = session.tabManager
+        guard let tab = tabManager.activeTab, !tab.isEmpty, !tab.isLocked,
+              let webView = tabManager.getWebViewForTab(tab.id), webView.url != nil,
+              let window = webView.window ?? session.window else { return nil }
+        return (webView, window)
     }
 }
 

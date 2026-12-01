@@ -13,7 +13,8 @@
       "A file you open in Klar has its icon in the address bar in the same gray as other pages, rather than blue.",
       "Sharing your screen in a call keeps going while you switch to other tabs, and the site’s settings, from the gear in the address bar, show it’s in use with a button to stop it.",
       "A page that stops responding says so, with Wait and Reload Page, and the notice goes once the page answers again.",
-      "Tab past a page’s last field goes back around to its first, and ⇧Tab before its first to its last, so the keyboard stays in the page."
+      "Tab past a page’s last field goes back around to its first, and ⇧Tab before its first to its last, so the keyboard stays in the page.",
+      "The File menu opens files from your Mac (⌘O), saves the page (⇧⌘S), shares it and exports it as a PDF, and has Open Location… (⌘L) and Open Actions… (⌘K)."
     ],
     "fixes": [
       "A tab in the background that isn’t playing anything lets go of your speakers, so your Mac can sleep, and unmuting a tab only brings back the sound you muted.",
