@@ -237,6 +237,44 @@ class CustomWKUIDelegate: NSObject, WKUIDelegate {
         completionHandler(SitePermissionsManager.shared.permissionState(named: name, in: webView, origin: origin))
     }
 
+    /// `Notification.requestPermission()`: the site's answer, as above,
+    /// asking in a sheet the first time; never a private tab's
+    /// (WebNotifications). Private (WKUIDelegatePrivate); WebKit asks even
+    /// when the page has been allowed.
+    @objc(_webView:requestNotificationPermissionForSecurityOrigin:decisionHandler:)
+    func webView(_ webView: WKWebView, requestNotificationPermissionFor origin: WKSecurityOrigin, decisionHandler: @escaping @MainActor (Bool) -> Void) {
+        guard let host = webView.url?.host, !host.isEmpty else {
+            decisionHandler(false)
+            return
+        }
+        WebNotifications.shared.pageAsked(from: origin, host: host)
+        SitePermissionsManager.shared.requestAccess(to: [.notifications], on: host, from: webView) { allowed in
+            decisionHandler(allowed)
+        }
+    }
+
+    /// The page's badge (the Badging API, `navigator.setAppBadge`): on the
+    /// tab's row and pinned tile (`BrowserTab.appBadge`). Not a popup's.
+    /// Private (WKUIDelegatePrivate): nil is a dot, 0 none.
+    @objc(_webView:updatedAppBadge:fromSecurityOrigin:)
+    func webView(_ webView: WKWebView, updatedAppBadge badge: NSNumber?, fromSecurityOrigin origin: WKSecurityOrigin) {
+        guard let coordinator = TabWebViewCoordinator.coordinator(for: tabId), coordinator.webView === webView else { return }
+        coordinator.tab.appBadge = AppBadge(badge)
+    }
+
+    /// `client.focus()` from the page's service worker, handling a click on
+    /// one of its notifications (WebNotifications): the tab comes forward.
+    /// Private (WKUIDelegatePrivate); WebKit only lets a worker do it while
+    /// handling a click.
+    @objc(_focusWebViewFromServiceWorker:)
+    func focusWebViewFromServiceWorker(_ webView: WKWebView) -> Bool {
+        guard !isLocked else { return false }
+        WebNotifications.shared.workerFocusedPage()
+        NSApp.activate()
+        show(webView)
+        return true
+    }
+
     /// Screen sharing (getDisplayMedia): the system's picker, which asks
     /// every time, so there's no answer of Klar's own to keep. Answered
     /// Screen or Window, it offers both. Not from a locked private tab,

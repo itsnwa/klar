@@ -1246,6 +1246,8 @@ class TabWebViewCoordinator: NSObject, ObservableObject, WKNavigationDelegate, W
         GeolocationBridge.pageDidChange(in: webView)
         MediaControlManager.shared.pageDidChange(for: tab.id)
         AutofillCoordinator.shared.dismissSuggestions(in: webView)
+        // The new document sets its own badge, if it has one
+        tab.appBadge = nil
         if !blockedTrackerHosts.isEmpty {
             blockedTrackerHosts = []
             NotificationCenter.default.post(name: .trackersBlockedDidChange, object: webView)
@@ -2034,6 +2036,11 @@ class TabWebViewCoordinator: NSObject, ObservableObject, WKNavigationDelegate, W
     // Static method to access coordinator for a specific tab
     static func coordinator(for tabId: UUID) -> TabWebViewCoordinator? {
         allTabCoordinators[tabId]?.value
+    }
+
+    /// Every tab's with a web view, in any window
+    static var all: [TabWebViewCoordinator] {
+        allTabCoordinators.values.compactMap { $0.value.flatMap { $0.isCleanedUp ? nil : $0 } }
     }
 
     /// Whether the page may close, closed by hand: its `beforeunload` may

@@ -7,12 +7,15 @@ enum SitePermission: String, CaseIterable {
     case camera
     case microphone
     case location
+    /// Sending notifications (WebNotifications)
+    case notifications
 
     var title: String {
         switch self {
         case .camera: return "Camera"
         case .microphone: return "Microphone"
         case .location: return "Location"
+        case .notifications: return "Notifications"
         }
     }
 
@@ -21,6 +24,7 @@ enum SitePermission: String, CaseIterable {
         case .camera: return "camera"
         case .microphone: return "mic"
         case .location: return "location"
+        case .notifications: return "bell"
         }
     }
 
@@ -30,6 +34,7 @@ enum SitePermission: String, CaseIterable {
         case .camera: return "camera"
         case .microphone: return "microphone"
         case .location: return "geolocation"
+        case .notifications: return "notifications"
         }
     }
 
@@ -53,8 +58,8 @@ enum SitePermissionDecision: String, CaseIterable {
     }
 }
 
-/// Each site's answers for camera, microphone and location. An answer to
-/// the prompt is kept until it's changed in the site's settings popover
+/// Each site's answers for camera, microphone, location and notifications.
+/// An answer to the prompt is kept until it's changed in the site's settings popover
 /// (WebsiteSettingsView), and syncs with iCloud
 /// (SitePermissionsManager+CloudSync). Keyed by the host of the page in the
 /// tab, which is what the prompt and the popover name, also when a frame in
@@ -67,7 +72,10 @@ final class SitePermissionsManager: ObservableObject {
 
     /// Host → its answers other than Ask.
     @Published private(set) var decisions: [String: [SitePermission: SitePermissionDecision]] {
-        didSet { announceChanges(from: oldValue, to: decisions) }
+        didSet {
+            announceChanges(from: oldValue, to: decisions)
+            passOnNotificationChanges(from: oldValue)
+        }
     }
 
     /// Answers given in private tabs: kept in memory, for the private
@@ -94,6 +102,11 @@ final class SitePermissionsManager: ObservableObject {
     func decision(for permission: SitePermission, on host: String) -> SitePermissionDecision {
         let host = host.lowercased()
         return decisions[host]?[permission] ?? privateDecisions[host]?[permission] ?? .ask
+    }
+
+    /// The sites whose answer for `permission` is Allow.
+    func hosts(allowing permission: SitePermission) -> [String] {
+        decisions.compactMap { $0.value[permission] == .allow ? $0.key : nil }
     }
 
     func forgetPrivateDecisions() {
@@ -124,6 +137,10 @@ final class SitePermissionsManager: ObservableObject {
         decisions[host] = site.isEmpty ? nil : site
         save()
         CloudSyncManager.localDataChanged(.sitePermissions)
+        // macOS asks once whether Klar may show them
+        if changes[.notifications] == .allow {
+            WebNotifications.shared.requestAuthorization()
+        }
     }
 
     /// Calls back with whether `host` may use all of `permissions`: at once
@@ -152,8 +169,11 @@ final class SitePermissionsManager: ObservableObject {
         }
 
         // A locked private tab's page can't ask: the prompt would name its
-        // site (PrivateTabLock). Refused for now, not remembered
-        if PrivateTabLock.shared.isLocked, !webView.configuration.websiteDataStore.isPersistent {
+        // site (PrivateTabLock). Refused for now, not remembered. Nor can a
+        // private one ask for notifications, which would show its site in
+        // Notification Center.
+        if !webView.configuration.websiteDataStore.isPersistent,
+           PrivateTabLock.shared.isLocked || permissions.contains(.notifications) {
             completion(false)
             return
         }
@@ -167,7 +187,9 @@ final class SitePermissionsManager: ObservableObject {
         let isPrivate = !webView.configuration.websiteDataStore.isPersistent
 
         let alert = NSAlert()
-        alert.messageText = "Allow “\(host)” to use your \(Self.describe(unanswered))?"
+        alert.messageText = unanswered == [.notifications]
+            ? "Allow “\(host)” to send notifications?"
+            : "Allow “\(host)” to use your \(Self.describe(unanswered))?"
         alert.informativeText = isPrivate
             ? "Klar remembers your answer until your private tabs are closed."
             : "Klar remembers your answer. You can change it in the website settings, from the gear in the address bar."
@@ -221,14 +243,15 @@ final class SitePermissionsManager: ObservableObject {
     /// use (asked by `CustomWKUIDelegate`): the answers `requestAccess`
     /// goes by, so a site that's allowed or blocked doesn't show a banner
     /// asking for what it already has, or can't have. Refused where the
-    /// page can't ask; other permissions (notifications, screen wake lock)
-    /// are "prompt", as WebKit answers without a delegate. WebKit itself
-    /// reports a refusal of camera, microphone or location as "prompt"
+    /// page can't ask, and notifications in a private tab; other
+    /// permissions (screen wake lock) are "prompt", as WebKit answers
+    /// without a delegate. WebKit itself reports a refusal of camera, microphone or location as "prompt"
     /// until one comes in that page, so a site can't tell it was blocked
     /// without asking.
     func permissionState(named name: String, in webView: WKWebView, origin: WKSecurityOrigin) -> WKPermissionDecision {
         guard let permission = SitePermission(webPermissionName: name) else { return .prompt }
-        guard let url = webView.url, Self.canAsk(from: url), let host = url.host?.lowercased() else { return .deny }
+        guard let url = webView.url, Self.canAsk(from: url), let host = url.host?.lowercased(),
+              permission != .notifications || webView.configuration.websiteDataStore.isPersistent else { return .deny }
         queriedOrigins[host, default: [:]]["\(origin.protocol)://\(origin.host):\(origin.port)"] = origin
         switch decision(for: permission, on: host) {
         case .ask: return .prompt
@@ -251,6 +274,16 @@ final class SitePermissionsManager: ObservableObject {
                     Self.announceChange(of: permission, for: origin)
                 }
             }
+        }
+    }
+
+    /// A site's notifications answer changed: its open pages'
+    /// `Notification.permission` follows (WebNotifications). Private tabs'
+    /// answers never include notifications.
+    private func passOnNotificationChanges(from old: [String: [SitePermission: SitePermissionDecision]]) {
+        for host in Set(old.keys).union(decisions.keys)
+        where old[host]?[.notifications] != decisions[host]?[.notifications] {
+            WebNotifications.shared.decisionChanged(on: host, allowed: decisions[host]?[.notifications] == .allow)
         }
     }
 

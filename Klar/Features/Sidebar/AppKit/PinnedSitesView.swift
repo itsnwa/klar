@@ -69,6 +69,8 @@ final class PinnedSitesView: NSView {
         let url: String
         let title: String
         let isSelected: Bool
+        /// Its page's badge in this window (`BrowserTab.appBadge`)
+        let badge: AppBadge?
     }
 
     private let sidebarManager: SidebarManager
@@ -194,6 +196,11 @@ final class PinnedSitesView: NSView {
             .sink { [weak self] _ in self?.setShowsDropHint(false) }
             .store(in: &cancellables)
 
+        NotificationCenter.default.publisher(for: .tabAppBadgeDidChange)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.scheduleReload() }
+            .store(in: &cancellables)
+
         NotificationCenter.default.publisher(for: .faviconCached)
             .merge(with: NotificationCenter.default.publisher(for: .faviconAppearanceChanged))
             .receive(on: DispatchQueue.main)
@@ -227,7 +234,10 @@ final class PinnedSitesView: NSView {
                 id: id,
                 url: tab.url,
                 title: tab.displayTitle,
-                isSelected: sidebarManager.selectedItem == id
+                isSelected: sidebarManager.selectedItem == id,
+                badge: sidebarManager.sidebarToBrowserTabMapping[id].flatMap { pageID in
+                    tabManager.tabs.first { $0.id == pageID }?.appBadge
+                }
             )
         }
 
@@ -855,6 +865,8 @@ final class PinnedSiteTileView: NSView {
     static let iconSize: CGFloat = 18
 
     private let iconView = FaviconImageView(frame: .zero)
+    /// Created the first time the tile shows one
+    private var badgeView: AppBadgeView?
     private var tile: PinnedSitesView.Tile?
     private var faviconColor: NSColor?
     private var isHovering = false
@@ -891,7 +903,13 @@ final class PinnedSiteTileView: NSView {
         let urlChanged = tile.url != self.tile?.url
         self.tile = tile
         toolTip = tile.title
-        setAccessibilityLabel(tile.title)
+        setAccessibilityLabel(tile.badge.map { "\(tile.title), \($0.accessibilityLabel)" } ?? tile.title)
+        if tile.badge != nil || badgeView != nil {
+            let badgeView = badgeView ?? makeBadgeView()
+            badgeView.badge = tile.badge
+            badgeView.isHidden = tile.badge == nil
+            needsLayout = true
+        }
         if urlChanged {
             iconView.image = Self.globe
             iconView.contentTintColor = .secondaryLabelColor
@@ -952,6 +970,19 @@ final class PinnedSiteTileView: NSView {
         let size = Self.iconSize
         iconView.frame = CGRect(x: ((bounds.width - size) / 2).rounded(), y: ((bounds.height - size) / 2).rounded(),
                                 width: size, height: size)
+        if let badgeView {
+            // In the top corner, inside the tile's rounded edge
+            let badgeSize = badgeView.intrinsicContentSize
+            badgeView.frame = CGRect(x: bounds.width - badgeSize.width - 4, y: 4,
+                                     width: badgeSize.width, height: badgeSize.height)
+        }
+    }
+
+    private func makeBadgeView() -> AppBadgeView {
+        let view = AppBadgeView()
+        addSubview(view)
+        badgeView = view
+        return view
     }
 
     // MARK: Fill

@@ -49,6 +49,13 @@ final class SidebarTabRowView: NSView, NSTextFieldDelegate {
     /// Where the action button shows on hover: created the first time this
     /// row shows a private tab.
     private var privateIndicator: NSImageView?
+    /// The page's badge (`BrowserTab.appBadge`), at the trailing edge, giving
+    /// way to the buttons on hover: created the first time this row shows one.
+    private var badgeView: AppBadgeView?
+    private var badgeTrailingConstraint: NSLayoutConstraint?
+    /// The title stops short of the badge while there is one
+    private var titleBeforeBadgeConstraint: NSLayoutConstraint?
+    private var badgeObserver: NSObjectProtocol?
 
     private var audioWidthConstraint: NSLayoutConstraint!
     private var faviconLeadingConstraint: NSLayoutConstraint!
@@ -109,6 +116,10 @@ final class SidebarTabRowView: NSView, NSTextFieldDelegate {
         super.init(frame: frameRect)
         wantsLayer = true
         configureSubviews()
+        badgeObserver = NotificationCenter.default.addMainObserver(forName: .tabAppBadgeDidChange) { [weak self] note in
+            guard let self, let tabID = note.object as? UUID, tabID == self.browserTabID else { return }
+            self.applyBadge()
+        }
     }
 
     @available(*, unavailable)
@@ -261,6 +272,7 @@ final class SidebarTabRowView: NSView, NSTextFieldDelegate {
         if self.isPrivate != isPrivate {
             self.isPrivate = isPrivate
             applyPrivateIndicator()
+            applyBadgePlacement()
         }
         let lockChanged = old != nil && old?.isLocked != isLocked
         self.isLocked = isLocked
@@ -306,6 +318,10 @@ final class SidebarTabRowView: NSView, NSTextFieldDelegate {
             isPlaying = false
             isMuted = false
             applyAudioState(animated: true)
+        }
+
+        if changingTab || modeChanged || old?.isUnloaded != isUnloaded || old?.isLocked != isLocked {
+            applyBadge()
         }
 
         if changingTab {
@@ -598,6 +614,9 @@ final class SidebarTabRowView: NSView, NSTextFieldDelegate {
         subtitleField?.alphaValue = 0
         subtitleField?.isHidden = true
         actionButton.isHidden = true
+        badgeView?.badge = nil
+        titleBeforeBadgeConstraint?.isActive = false
+        updateBadgeVisibility()
         isPlaying = false
         isMuted = false
         audioWidthConstraint.constant = Self.hiddenAudioWidth
@@ -669,6 +688,7 @@ final class SidebarTabRowView: NSView, NSTextFieldDelegate {
         linkAddress = address
         actionButton.isHidden = !isHovering || address != nil
         applyPrivateIndicator()
+        updateBadgeVisibility()
         updateSubtitleVisibility()
     }
 
@@ -795,6 +815,55 @@ final class SidebarTabRowView: NSView, NSTextFieldDelegate {
                 }
             }
         }
+    }
+
+    // MARK: - Badge
+
+    /// The browser tab the row shows: a saved tab's page in this window.
+    private var browserTabID: UUID? {
+        guard let tabID = representedTabID else { return nil }
+        switch mode {
+        case .organized: return sidebarManager?.sidebarToBrowserTabMapping[tabID]
+        case .regular: return tabID
+        }
+    }
+
+    /// Not an unloaded saved tab's (its page is closed), nor a locked
+    /// private tab's, which shows nothing of its page.
+    private func applyBadge() {
+        let badge = isLocked || isCurrentlyUnloaded ? nil
+            : browserTabID.flatMap { id in tabManager?.tabs.first { $0.id == id }?.appBadge }
+        guard badge != nil || badgeView != nil else { return }
+        let view = badgeView ?? makeBadgeView()
+        view.badge = badge
+        titleBeforeBadgeConstraint?.isActive = badge != nil
+        updateBadgeVisibility()
+    }
+
+    private func updateBadgeVisibility() {
+        badgeView?.isHidden = badgeView?.badge == nil || isHovering || linkAddress != nil
+    }
+
+    private func makeBadgeView() -> AppBadgeView {
+        let view = AppBadgeView()
+        view.translatesAutoresizingMaskIntoConstraints = false
+        view.setContentCompressionResistancePriority(.required, for: .horizontal)
+        addSubview(view)
+        view.centerYAnchor.constraint(equalTo: centerYAnchor).isActive = true
+        titleBeforeBadgeConstraint = titleField.trailingAnchor.constraint(lessThanOrEqualTo: view.leadingAnchor, constant: -6)
+        badgeView = view
+        applyBadgePlacement()
+        return view
+    }
+
+    /// Where the close button is; a private tab's left of its glyph.
+    private func applyBadgePlacement() {
+        guard let badgeView else { return }
+        badgeTrailingConstraint?.isActive = false
+        badgeTrailingConstraint = isPrivate
+            ? badgeView.trailingAnchor.constraint(equalTo: actionButton.leadingAnchor, constant: -4)
+            : badgeView.trailingAnchor.constraint(equalTo: actionButton.trailingAnchor)
+        badgeTrailingConstraint?.isActive = true
     }
 
     // MARK: - Media state
@@ -951,6 +1020,9 @@ final class SidebarTabRowView: NSView, NSTextFieldDelegate {
         if let token = mediaObserver {
             NotificationCenter.default.removeObserver(token)
         }
+        if let token = badgeObserver {
+            NotificationCenter.default.removeObserver(token)
+        }
     }
 }
 
@@ -960,6 +1032,7 @@ extension SidebarTabRowView: SidebarHoverable {
         isHovering = hovered
         actionButton.isHidden = !hovered || linkAddress != nil
         applyPrivateIndicator()
+        updateBadgeVisibility()
         updateBackgroundFill()
         updateSubtitleVisibility()
     }

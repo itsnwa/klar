@@ -61,6 +61,7 @@ private struct WebsiteSettingsPanel: View {
     @ObservedObject private var permissions = SitePermissionsManager.shared
     @ObservedObject private var settings = TOMLSettingsManager.shared
     @ObservedObject private var trackers = TrackerBlocker.shared
+    @ObservedObject private var notifications = WebNotifications.shared
     @Environment(\.dismiss) private var dismiss
 
     init(tab: BrowserTab, tabManager: TabManager) {
@@ -81,7 +82,7 @@ private struct WebsiteSettingsPanel: View {
                         .padding(.leading, 4)
 
                     PanelGroup {
-                        ForEach(Array(SitePermission.allCases.enumerated()), id: \.element) { index, permission in
+                        ForEach(Array(shownPermissions.enumerated()), id: \.element) { index, permission in
                             if index > 0 {
                                 Divider().padding(.leading, 36)
                             }
@@ -91,6 +92,10 @@ private struct WebsiteSettingsPanel: View {
                             Divider().padding(.leading, 36)
                             screenSharingRow
                         }
+                    }
+                    if !notifications.isAllowedByMacOS,
+                       permissions.decision(for: .notifications, on: host) == .allow {
+                        notificationsOffNote
                     }
                 }
             }
@@ -259,6 +264,11 @@ private struct WebsiteSettingsPanel: View {
 
     // MARK: Permissions
 
+    /// Not notifications in a private tab, which never sends any
+    private var shownPermissions: [SitePermission] {
+        SitePermission.allCases.filter { $0 != .notifications || !tab.isPrivate }
+    }
+
     private var inUseBadge: some View {
         HStack(spacing: 4) {
             Circle().frame(width: 6, height: 6)
@@ -266,6 +276,21 @@ private struct WebsiteSettingsPanel: View {
         }
         .font(.caption.weight(.medium))
         .foregroundStyle(.green)
+    }
+
+    /// The site may send notifications, but macOS doesn't let Klar show
+    /// any.
+    private var notificationsOffNote: some View {
+        PanelNote(color: .orange) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Klar’s notifications are turned off in System Settings, so this website’s don’t show.")
+                Button("Open System Settings…") {
+                    dismiss()
+                    WebNotifications.openSystemSettings()
+                }
+                .controlSize(.small)
+            }
+        }
     }
 
     /// While the page shares a screen or window. There's nothing to answer:
@@ -457,7 +482,8 @@ private final class WebsiteSettingsModel: ObservableObject {
         url?.scheme == "https" || url?.scheme == "http"
     }
 
-    /// Camera, microphone and location are only for secure pages.
+    /// Camera, microphone, location and notifications are only for secure
+    /// pages.
     var hasPermissions: Bool {
         url.map(SitePermissionsManager.canAsk(from:)) ?? false
     }
@@ -470,7 +496,7 @@ private final class WebsiteSettingsModel: ObservableObject {
         switch permission {
         case .camera: return isCameraInUse
         case .microphone: return isMicrophoneInUse
-        case .location: return false
+        case .location, .notifications: return false
         }
     }
 
@@ -519,7 +545,7 @@ private final class WebsiteSettingsModel: ObservableObject {
         switch permission {
         case .camera: webView.setCameraCaptureState(.none, completionHandler: nil)
         case .microphone: webView.setMicrophoneCaptureState(.none, completionHandler: nil)
-        case .location: break
+        case .location, .notifications: break
         }
     }
 

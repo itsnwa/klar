@@ -1,6 +1,13 @@
 [
   {
     "version": "unreleased",
+    "new": [
+      {
+        "symbol": "bell.badge",
+        "title": "Notifications from websites",
+        "detail": "Sites you allow can send you notifications, which show in Notification Center and take you to their tab when you click one, and a site’s unread count shows on its tab and pinned site."
+      }
+    ],
     "improvements": [
       "Pages on this Mac or your local network, like localhost or a server at home, are no longer marked Not secure.",
       "A file you open in Klar has its icon in the address bar in the same gray as other pages, rather than blue.",

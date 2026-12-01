@@ -484,6 +484,10 @@ struct KlarApp: App {
         // in the background a while
         PrivateTabLock.shared.start()
 
+        // Websites' notifications: before the first page, and before a click
+        // on one that opened Klar comes in
+        WebNotifications.shared.start()
+
         // The windows open at quit, each with its tabs, before any window
         // or web view needs them. They open once the first window is up.
         BrowserWindowSession.restoreAll()

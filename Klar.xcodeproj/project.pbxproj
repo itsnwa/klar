@@ -34,6 +34,7 @@
 		23D057A3C01CBC4FF54E6F0A /* SidebarHistoryRowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E61BF997B1BA94C980612A4 /* SidebarHistoryRowView.swift */; };
 		27A257792689C4F4FC2DFFA3 /* ExtensionManager+Delegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = C702954B6BD56DD7777AFCAF /* ExtensionManager+Delegate.swift */; };
 		28E1FDA7483BF44D753AE8CA /* KlarCompactHoverButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = 75525CF0E706433D095794EE /* KlarCompactHoverButton.swift */; };
+		E0654EF04CCF81F41F73C046 /* AppBadgeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DBDCE187D76F8CCDFD1E7E34 /* AppBadgeView.swift */; };
 		28EB993A933B454DA2CCBF5E /* SidebarTabsAppKitBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 691152C135F58AB4ECD23673 /* SidebarTabsAppKitBridge.swift */; };
 		291B350BFA98E6062C658081 /* PasswordPopoverView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E9B5FC18F64F9A4ED1BB8004 /* PasswordPopoverView.swift */; };
 		2CB9A735A21CCC2F59161A84 /* SplitPaneControlsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 048A197E03C73981CA6B8DA4 /* SplitPaneControlsView.swift */; };
@@ -73,6 +74,7 @@
 		2D4EA68FBEB97F42C3B3B5D9 /* LinkRoute.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1770F6A578A72B0F47CE4DDB /* LinkRoute.swift */; };
 		2BAA15B3320472DB43197B4D /* LinksSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6FB863BC87A7BCA5E15E44B5 /* LinksSettingsView.swift */; };
 		7A9897EC396D382922B6A70B /* SplitViewManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = EDE9C19131EA4DCC2741A236 /* SplitViewManager.swift */; };
+		72337BADA093DCF93CC280B1 /* WebNotifications.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD11E40FABE8D29BFFE96824 /* WebNotifications.swift */; };
 		8683531AD82B56D691A685F9 /* AutofillSuggestionPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 59D00D1EED0097E02B44FC56 /* AutofillSuggestionPanel.swift */; };
 		87838D60FBF6BF2DAF067C2F /* NativeMessagingConnection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 852CFA69E338B5F360F24EF7 /* NativeMessagingConnection.swift */; };
 		87855BC0BA78A28F53E4597A /* BrowserWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10D372158C4D34856547D92B /* BrowserWindow.swift */; };
@@ -313,6 +315,7 @@
 		6F82D0EDA731D3A9A746E35A /* ExtensionPermissionPrompt.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExtensionPermissionPrompt.swift; sourceTree = "<group>"; };
 		7457B1B7C53310F4EF156A6D /* SidebarLibraryTableView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SidebarLibraryTableView.swift; sourceTree = "<group>"; };
 		75525CF0E706433D095794EE /* KlarCompactHoverButton.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = KlarCompactHoverButton.swift; sourceTree = "<group>"; };
+		DBDCE187D76F8CCDFD1E7E34 /* AppBadgeView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AppBadgeView.swift; sourceTree = "<group>"; };
 		758879033256703BD727C9B9 /* SidebarTabRowView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SidebarTabRowView.swift; sourceTree = "<group>"; };
 		76B1F307180873FCA3C1BE66 /* SidebarLayoutEngine.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SidebarLayoutEngine.swift; sourceTree = "<group>"; };
 		7AA3342925F2697F97CC46FD /* SavedCredential.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SavedCredential.swift; sourceTree = "<group>"; };
@@ -490,6 +493,7 @@
 		E9B5FC18F64F9A4ED1BB8004 /* PasswordPopoverView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PasswordPopoverView.swift; sourceTree = "<group>"; };
 		ECCAC4176D7562A2526CD2D6 /* AppUpdater.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppUpdater.swift; sourceTree = "<group>"; };
 		EDE9C19131EA4DCC2741A236 /* SplitViewManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SplitViewManager.swift; sourceTree = "<group>"; };
+		CD11E40FABE8D29BFFE96824 /* WebNotifications.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebNotifications.swift; sourceTree = "<group>"; };
 		F5AA696CD5D9ACEDF3360CF9 /* ExtensionRecord.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExtensionRecord.swift; sourceTree = "<group>"; };
 		F90781CBEE4D3A3C6F2EB9F5 /* CRXFile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CRXFile.swift; sourceTree = "<group>"; };
 		F979D482C71320B4C28E3A04 /* SavedPasswordsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SavedPasswordsView.swift; sourceTree = "<group>"; };
@@ -773,6 +777,7 @@
 			children = (
 				B31E1BF42E02E0B000128713 /* SitePermissionsManager.swift */,
 				EDE9C19131EA4DCC2741A236 /* SplitViewManager.swift */,
+				CD11E40FABE8D29BFFE96824 /* WebNotifications.swift */,
 				51A0F5D12C51826F884107F2 /* SitePermissionsManager+CloudSync.swift */,
 			);
 			path = Managers;
@@ -1381,6 +1386,7 @@
 				CF0B94B4C633EDD8624D1483 /* SidebarHoverable.swift */,
 				10114B30D4C568C51923CFFF /* SidebarCollectionHeaderView.swift */,
 				75525CF0E706433D095794EE /* KlarCompactHoverButton.swift */,
+				DBDCE187D76F8CCDFD1E7E34 /* AppBadgeView.swift */,
 				76B1F307180873FCA3C1BE66 /* SidebarLayoutEngine.swift */,
 				3704E90FF27036CDAEDAF5B7 /* SidebarRowsView.swift */,
 				9D1950B44CDA20F47055D54A /* SidebarDraggedRowView.swift */,
@@ -1630,6 +1636,7 @@
 				90EE4E30BD8CE2EFB8223D97 /* MicrosoftEntraSSO.swift in Sources */,
 				B31E1BF32E02E0B000128713 /* SitePermissionsManager.swift in Sources */,
 				7A9897EC396D382922B6A70B /* SplitViewManager.swift in Sources */,
+				72337BADA093DCF93CC280B1 /* WebNotifications.swift in Sources */,
 				CB31A334148F4087D87408A3 /* SitePermissionsManager+CloudSync.swift in Sources */,
 				B373DDF32DF38FEC00480530 /* SidebarProtocols.swift in Sources */,
 				B373DDEB2DF38BDE00480530 /* SidebarFolderManager.swift in Sources */,
@@ -1732,6 +1739,7 @@
 				DDCDA32816F7B2A353D91205 /* SidebarHoverable.swift in Sources */,
 				51CCDDF4A5F3D1558428A99E /* SidebarCollectionHeaderView.swift in Sources */,
 				28E1FDA7483BF44D753AE8CA /* KlarCompactHoverButton.swift in Sources */,
+				E0654EF04CCF81F41F73C046 /* AppBadgeView.swift in Sources */,
 				C012C9491A54DF8970CC082A /* SidebarLayoutEngine.swift in Sources */,
 				C32573B301064F43F6D29B65 /* SidebarRowsView.swift in Sources */,
 				D81A74D46314E51E8A46BDB7 /* SidebarDraggedRowView.swift in Sources */,

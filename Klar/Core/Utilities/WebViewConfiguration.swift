@@ -29,6 +29,15 @@ class WebViewConfiguration {
         }
     }
 
+    /// Klar's process pool, made now if no web view has needed it yet
+    /// (`WebNotifications` sets its notification provider on it at launch).
+    var processPool: NSObject? {
+        if sharedProcessPool == nil {
+            useSharedProcessPool(in: WKWebViewConfiguration())
+        }
+        return sharedProcessPool as? NSObject
+    }
+
     // Create a standard WKWebViewConfiguration. `dataStore` is a space's
     // separate profile or the private tabs' (SpaceManager); the shared one
     // by default.
@@ -37,6 +46,8 @@ class WebViewConfiguration {
         useSharedProcessPool(in: configuration)
 
         configuration.websiteDataStore = dataStore
+        // Its service workers' notifications and badges
+        WebNotifications.shared.attach(to: dataStore)
         // Klar's own pages (What's New)
         configuration.setURLSchemeHandler(KlarSchemeHandler.shared, forURLScheme: KlarSchemeHandler.scheme)
         configuration.suppressesIncrementalRendering = false
@@ -55,6 +66,10 @@ class WebViewConfiguration {
         
         // Enable Picture-in-Picture support for macOS (private API key)
         configuration.preferences.setValue(true, forKey: "allowsPictureInPictureMediaPlayback")
+
+        // The Badging API (navigator.setAppBadge), off in WebKit by default:
+        // a count on the tab's row and pinned tile (BrowserTab.appBadge)
+        setPreference("_setAppBadgeEnabled:", true, on: configuration.preferences)
 
         applyWebKitFeatureOverrides(on: configuration.preferences)
         applyPasskeySetting(on: configuration.preferences)
@@ -1283,6 +1298,14 @@ class WebViewConfiguration {
         if !setWebKitFeature("WebAuthenticationEnabled", enabled: false, on: preferences) {
             logError(.webView, "Couldn't turn off Web Authentication; passkeys stay available")
         }
+    }
+
+    /// A private `WKPreferences` setter taking a BOOL, if WebKit has it.
+    private func setPreference(_ setter: String, _ value: Bool, on preferences: WKPreferences) {
+        let selector = NSSelectorFromString(setter)
+        guard let method = class_getInstanceMethod(WKPreferences.self, selector) else { return }
+        typealias SetBool = @convention(c) (NSObject, Selector, Bool) -> Void
+        unsafeBitCast(method_getImplementation(method), to: SetBool.self)(preferences, selector, value)
     }
 
     /// False when the SPI or the feature is missing.

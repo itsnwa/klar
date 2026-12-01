@@ -69,6 +69,17 @@ class BrowserTab: ObservableObject, Identifiable, Equatable, Codable {
     /// coordinator, from WebKit's private responsiveness callbacks.
     @Published var isUnresponsive = false
 
+    /// What the page's badge says (the Badging API, from the page or its
+    /// site's service worker; WebNotifications): a count or a dot on the
+    /// tab's row and pinned tile. Cleared as the tab loads another document;
+    /// kept while it's suspended. Not saved.
+    @Published var appBadge: AppBadge? {
+        didSet {
+            guard appBadge != oldValue else { return }
+            NotificationCenter.default.post(name: .tabAppBadgeDidChange, object: id)
+        }
+    }
+
     // Per-tab Find state persistence
     var findState: FindState?
 
