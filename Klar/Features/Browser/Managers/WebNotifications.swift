@@ -860,23 +860,32 @@ private enum WebKitNotificationAPI {
     }
 }
 
-// The provider's callbacks, called by WebKit on the main thread.
+// The provider's callbacks, called by WebKit on the main thread. The
+// pointers WebKit hands over go into the main actor's closure as their
+// addresses: an `OpaquePointer` isn't Sendable.
+
+private nonisolated func address(_ pointer: OpaquePointer?) -> Int {
+    pointer.map { Int(bitPattern: $0) } ?? 0
+}
 
 private nonisolated func providerShow(_ page: OpaquePointer?, _ notification: OpaquePointer?, _ clientInfo: UnsafeRawPointer?) {
+    let page = address(page), notification = address(notification)
     MainActor.assumeIsolated {
-        WebNotifications.shared.pageWantsToShow(notification, page: page)
+        WebNotifications.shared.pageWantsToShow(OpaquePointer(bitPattern: notification), page: OpaquePointer(bitPattern: page))
     }
 }
 
 private nonisolated func providerCancel(_ notification: OpaquePointer?, _ clientInfo: UnsafeRawPointer?) {
+    let notification = address(notification)
     MainActor.assumeIsolated {
-        WebNotifications.shared.pageClosed(notification)
+        WebNotifications.shared.pageClosed(OpaquePointer(bitPattern: notification))
     }
 }
 
 private nonisolated func providerDidDestroy(_ notification: OpaquePointer?, _ clientInfo: UnsafeRawPointer?) {
+    let notification = address(notification)
     MainActor.assumeIsolated {
-        guard let notification else { return }
+        guard let notification = OpaquePointer(bitPattern: notification) else { return }
         WebNotifications.shared.pageForgot([WebKitNotificationAPI.id(of: notification)])
     }
 }
@@ -890,7 +899,8 @@ private nonisolated func providerPermissions(_ clientInfo: UnsafeRawPointer?) ->
 }
 
 private nonisolated func providerClear(_ ids: OpaquePointer?, _ clientInfo: UnsafeRawPointer?) {
+    let ids = address(ids)
     MainActor.assumeIsolated {
-        WebNotifications.shared.pageForgot(WebKitNotificationAPI.values(of: ids))
+        WebNotifications.shared.pageForgot(WebKitNotificationAPI.values(of: OpaquePointer(bitPattern: ids)))
     }
 }

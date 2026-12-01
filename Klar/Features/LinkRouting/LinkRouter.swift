@@ -197,9 +197,11 @@ final class LinkRouter {
     /// (an app's helper process counts as the app), else what macOS says
     /// it runs as.
     private static func appBundleID(ofProcess pid: pid_t) -> String? {
-        var buffer = [CChar](repeating: 0, count: Int(MAXPATHLEN) * 4)
-        if proc_pidpath(pid, &buffer, UInt32(buffer.count)) > 0 {
-            let path = String(cString: buffer)
+        var buffer = [UInt8](repeating: 0, count: Int(MAXPATHLEN) * 4)
+        // The path's length in bytes, without the null at its end
+        let length = Int(proc_pidpath(pid, &buffer, UInt32(buffer.count)))
+        if length > 0 {
+            let path = String(decoding: buffer.prefix(length), as: UTF8.self)
             var appPath = ""
             for component in path.split(separator: "/", omittingEmptySubsequences: true) {
                 appPath += "/" + component
