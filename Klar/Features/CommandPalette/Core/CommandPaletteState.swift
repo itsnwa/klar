@@ -2210,12 +2210,7 @@ class CommandPaletteState: ObservableObject {
 
         switch intent {
         case .save:
-            let wasSelected = sidebar.selectedItem == activeTab.id
-            let newSidebarTabID = sidebar.addTab(activeTab, to: parentID)
-            if wasSelected {
-                sidebar.selectedItem = newSidebarTabID
-                sidebar.selectionManager.addToTabHistory(newSidebarTabID)
-            }
+            sidebar.saveTab(activeTab, to: parentID)
             tabManager.toastManager.showToast(
                 message: "Tab saved to \(location)",
                 type: .info,

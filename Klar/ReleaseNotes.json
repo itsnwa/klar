@@ -1,5 +1,11 @@
 [
   {
+    "version": "unreleased",
+    "fixes": [
+      "When you save a tab, the sidebar scrolls to its new spot and opens its group if needed."
+    ]
+  },
+  {
     "version": "1.5.2",
     "new": [
       {

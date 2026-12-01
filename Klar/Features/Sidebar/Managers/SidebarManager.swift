@@ -327,36 +327,29 @@ class SidebarManager: ObservableObject {
             collectionID = nil
         }
         
-        logDebug(.sidebar, "Saving browser tab to sidebar: \(browserTab.title) to folder: \(parentID?.uuidString ?? "root")")
-        
-        // Check if this tab was selected before saving
-        let wasSelected = selectedItem == tabID
-        
-        // Add the tab to the sidebar
+        saveTab(browserTab, to: parentID, collectionID: collectionID)
+    }
+
+    // MARK: - Tab Management (Delegated to SidebarTabManager)
+
+    func saveTab(_ browserTab: BrowserTab, to parentID: UUID?, collectionID: UUID? = nil) {
+        let wasSelected = selectedItem == browserTab.id
         let sidebarTabID = sidebarTabManager.addTab(browserTab, to: parentID)
-        
-        // Set collection if specified
-        if let collectionID = collectionID {
-            if var sidebarTab = sidebarStructure.tabs[sidebarTabID] {
-                sidebarTab.collectionID = collectionID
-                sidebarStructure.tabs[sidebarTabID] = sidebarTab
-                saveSidebarStructure()
-            }
+
+        if let collectionID, var sidebarTab = sidebarStructure.tabs[sidebarTabID] {
+            sidebarTab.collectionID = collectionID
+            sidebarStructure.tabs[sidebarTabID] = sidebarTab
+            saveSidebarStructure()
         }
-        
-        // Preserve selection state: update selectedItem to the new sidebar tab ID
+
         if wasSelected {
-            logDebug(.sidebar, "Updating selection from browser tab \(tabID) to sidebar tab \(sidebarTabID)")
             selectedItem = sidebarTabID
             selectionManager.addToTabHistory(sidebarTabID)
         }
-    }
-    
-    // MARK: - Tab Management (Delegated to SidebarTabManager)
-    
-    @discardableResult
-    func addTab(_ browserTab: BrowserTab, to parentID: UUID? = nil) -> UUID {
-        return sidebarTabManager.addTab(browserTab, to: parentID)
+
+        if let savedTab = sidebarStructure.tabs[sidebarTabID] {
+            revealSavedTab(savedTab)
+        }
     }
     
     @discardableResult
@@ -472,7 +465,10 @@ class SidebarManager: ObservableObject {
             scrollToItem(browserTabID)
             return
         }
+        revealSavedTab(savedTab)
+    }
 
+    private func revealSavedTab(_ savedTab: SidebarTab) {
         var ancestors: [UUID] = []
         var parentID = savedTab.parentID
         while let folderID = parentID, let folder = sidebarStructure.folders[folderID],
@@ -483,7 +479,7 @@ class SidebarManager: ObservableObject {
         if !expandedFolders.isSuperset(of: ancestors) {
             expandedFolders.formUnion(ancestors)
         }
-        scrollToItem(sidebarTabID)
+        scrollToItem(savedTab.id)
     }
     
     // MARK: - Drag and Drop
