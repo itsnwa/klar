@@ -938,6 +938,39 @@ class CustomWKUIDelegate: NSObject, WKUIDelegate {
         }
     }
 
+    // MARK: - Keyboard Focus
+
+    /// Tab past the page's last focusable element, or ⇧Tab before its
+    /// first (WKUIDelegatePrivate, `_WKFocusDirection`: 0 backward, 1
+    /// forward). Focus goes around to the page's other end, never into
+    /// Klar's window: WebKit has already taken it off the element, and
+    /// without this AppKit's key view loop took it on to the window's next
+    /// key view. The web view takes first responder again as if it were
+    /// tabbed to, from the side the key went (`keyViewSelectionDirection`),
+    /// which has WebKit focus its first element going forward and its last
+    /// going back; a page with nothing to focus doesn't ask again. Only
+    /// while the page still has the keys: the request comes from its
+    /// process, and they may have gone elsewhere meanwhile.
+    @objc(_webView:takeFocus:)
+    func webView(_ webView: WKWebView, takeFocus direction: Int) {
+        guard let window = webView.window,
+              let responder = window.firstResponder as? NSView, responder.isDescendant(of: webView) else { return }
+        let forward = direction == 1
+        window.makeFirstResponder(nil)
+        Self.setKeyViewSelectionDirection(forward ? .selectingNext : .selectingPrevious, in: window)
+        window.makeFirstResponder(webView)
+        Self.setKeyViewSelectionDirection(.directSelection, in: window)
+    }
+
+    /// The private setter AppKit uses while it selects the next or previous
+    /// key view
+    private static func setKeyViewSelectionDirection(_ direction: NSWindow.SelectionDirection, in window: NSWindow) {
+        typealias Setter = @convention(c) (AnyObject, Selector, UInt) -> Void
+        let selector = NSSelectorFromString("_setKeyViewSelectionDirection:")
+        guard let method = class_getInstanceMethod(NSWindow.self, selector) else { return }
+        unsafeBitCast(method_getImplementation(method), to: Setter.self)(window, selector, direction.rawValue)
+    }
+
     isolated deinit {
         // Clean up any remaining popup WebViews
         for observer in popupWindowObservers.values {
