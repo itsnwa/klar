@@ -1,5 +1,6 @@
 import Foundation
 import AppKit
+import Combine
 import WebKit
 
 /// Custom NSView container that uses frame-based layout instead of autolayout
@@ -110,6 +111,81 @@ final class WebViewContainerView: NSView {
     if borrower == nil, !isActive, !keepsWebViewInWindow, webView.superview === self {
       webView.removeFromSuperview()
     }
+  }
+
+  private var linkHoverInteractionEnabled = false
+  private var linkAddressBubble: LinkAddressBubble?
+  private var linkHoverTrackingArea: NSTrackingArea?
+  private var linkHoverObservers = Set<AnyCancellable>()
+
+  func setLinkHoverInteractionEnabled(_ enabled: Bool) {
+    linkHoverInteractionEnabled = enabled
+    if !enabled {
+      clearHoveredLink()
+    }
+  }
+
+  func showHoveredLink(_ address: String?) {
+    guard let address, !address.isEmpty, linkHoverInteractionEnabled,
+          !isHidden, alphaValue > 0, webView.superview === self,
+          let window, window.isKeyWindow,
+          visibleRect.contains(convert(window.mouseLocationOutsideOfEventStream, from: nil)) else {
+      clearHoveredLink()
+      return
+    }
+
+    if let bubble = linkAddressBubble {
+      bubble.show(address, in: bounds)
+      return
+    }
+
+    let bubble = LinkAddressBubble()
+    bubble.show(address, in: bounds)
+    addSubview(bubble, positioned: .above, relativeTo: webView)
+    linkAddressBubble = bubble
+
+    // WebKit also reports non-link elements. Track exits from the pane
+    // itself while a bubble is up, in case the cursor goes straight out.
+    let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect, .assumeInside], owner: self)
+    addTrackingArea(area)
+    linkHoverTrackingArea = area
+
+    TOMLSettingsManager.shared.$showLinkAddressesOnHover
+      .dropFirst()
+      .sink { [weak self] enabled in
+        if !enabled { self?.clearHoveredLink() }
+      }
+      .store(in: &linkHoverObservers)
+    NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)
+      .sink { [weak self] notification in
+        guard let self, let window = notification.object as? NSWindow, window === self.window else { return }
+        self.clearHoveredLink()
+      }
+      .store(in: &linkHoverObservers)
+  }
+
+  func clearHoveredLink() {
+    guard let linkAddressBubble, let linkHoverTrackingArea else { return }
+    linkAddressBubble.removeFromSuperview()
+    self.linkAddressBubble = nil
+    removeTrackingArea(linkHoverTrackingArea)
+    self.linkHoverTrackingArea = nil
+    linkHoverObservers.removeAll()
+  }
+
+  override func mouseExited(with event: NSEvent) {
+    if let linkHoverTrackingArea, event.trackingArea === linkHoverTrackingArea {
+      clearHoveredLink()
+    } else {
+      super.mouseExited(with: event)
+    }
+  }
+
+  override func viewWillMove(toWindow newWindow: NSWindow?) {
+    if newWindow !== window {
+      clearHoveredLink()
+    }
+    super.viewWillMove(toWindow: newWindow)
   }
 
   /// Once every tab coming on screen in a window has drawn, the ones they
@@ -239,6 +315,7 @@ final class WebViewContainerView: NSView {
 
   override func resizeSubviews(withOldSize oldSize: NSSize) {
     paneControls?.placeAtTop(of: self)
+    linkAddressBubble?.place(in: bounds)
     // A background tab's web view, out of the window, gets the tab's size
     // once, so a page opened in the background loads for it. After that it
     // catches up when it's added back.
@@ -295,6 +372,51 @@ final class WebViewContainerView: NSView {
     super.mouseUp(with: event)
   }
   
+}
+
+private final class LinkAddressBubble: NSVisualEffectView {
+  private let addressField = NSTextField(labelWithString: "")
+
+  init() {
+    super.init(frame: .zero)
+    material = .popover
+    blendingMode = .withinWindow
+    state = .active
+    wantsLayer = true
+    layer?.cornerRadius = 6
+    layer?.masksToBounds = true
+
+    addressField.font = .systemFont(ofSize: 11)
+    addressField.maximumNumberOfLines = 1
+    addressField.lineBreakMode = .byTruncatingMiddle
+    addressField.cell?.usesSingleLineMode = true
+    addSubview(addressField)
+  }
+
+  required init?(coder: NSCoder) {
+    fatalError("init(coder:) has not been implemented")
+  }
+
+  func show(_ address: String, in paneBounds: NSRect) {
+    guard addressField.stringValue != address else { return }
+    addressField.stringValue = address
+    place(in: paneBounds)
+  }
+
+  func place(in paneBounds: NSRect) {
+    let margin: CGFloat = 8
+    let horizontalPadding: CGFloat = 7
+    let textSize = addressField.intrinsicContentSize
+    let width = max(0, min(ceil(textSize.width) + 2 * horizontalPadding, paneBounds.width - 2 * margin))
+    let height: CGFloat = 22
+    frame = NSRect(x: paneBounds.minX + margin, y: paneBounds.minY + margin, width: width, height: height)
+    addressField.frame = NSRect(
+      x: horizontalPadding, y: floor((height - textSize.height) / 2),
+      width: max(0, width - 2 * horizontalPadding), height: textSize.height
+    )
+  }
+
+  override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
 extension WKWebView {

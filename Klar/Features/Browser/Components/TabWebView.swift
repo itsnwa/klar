@@ -42,6 +42,7 @@ struct TabWebView: NSViewRepresentable {
         // Only the tabs on screen are visible and interactive; the others'
         // web views leave the window unless they need it
         containerView.setActive(isVisible, keepsWebViewInWindow: !isVisible && context.coordinator.keepsWebViewInWindow)
+        containerView.setLinkHoverInteractionEnabled(isVisible && isInteractionEnabled)
         containerView.setCornerRadius(cornerRadius)
         containerView.setPaneControls(tabID: showsPaneControls ? tab.id : nil, tabManager: tabManager)
 

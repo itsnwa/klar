@@ -427,7 +427,7 @@ extension NSMenu {
     }
 }
 
-private extension NSObject {
+extension NSObject {
     /// A private property, if the object has it on this macOS
     func privateValue(forKey key: String) -> Any? {
         responds(to: NSSelectorFromString(key)) ? value(forKey: key) : nil

@@ -1,15 +1,20 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Settings › Links: where links opened from other apps go (`LinkRouter`):
-/// the space no route matches sends them to, switching to a tab already
-/// at the page, and the routes, in order, edited in place.
+/// Settings › Links: link addresses on hover and where links from other
+/// apps open (`LinkRouter`).
 struct LinksSettingsView: View {
     @StateObject private var settingsManager = TOMLSettingsManager.shared
     @ObservedObject private var spaceManager = SpaceManager.shared
 
     var body: some View {
         SettingsDetailContainer {
+            Section {
+                Toggle("Show link addresses on hover", isOn: $settingsManager.showLinkAddressesOnHover)
+            } header: {
+                Text("Links on Web Pages")
+            }
+
             Section {
                 Picker(selection: $settingsManager.linkDefaultSpaceID) {
                     Text("Space in Front").tag(UUID?.none)

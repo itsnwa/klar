@@ -39,6 +39,7 @@ struct SettingsConfig: Codable {
     /// A space's ID; empty for the space in front
     var linkDefaultSpace: String = ""
     var reuseOpenTabsForLinks: Bool = true
+    var showLinkAddressesOnHover: Bool = false
 
     static func defaultConfig() -> SettingsConfig {
         let defaultDownloadPath = NSHomeDirectory() + "/Downloads"
@@ -108,6 +109,14 @@ class TOMLSettingsManager: ObservableObject {
         didSet {
             guard reuseOpenTabsForLinks != oldValue else { return }
             config.reuseOpenTabsForLinks = reuseOpenTabsForLinks
+            saveConfig()
+        }
+    }
+
+    @Published var showLinkAddressesOnHover: Bool {
+        didSet {
+            guard showLinkAddressesOnHover != oldValue else { return }
+            config.showLinkAddressesOnHover = showLinkAddressesOnHover
             saveConfig()
         }
     }
@@ -335,6 +344,7 @@ class TOMLSettingsManager: ObservableObject {
         self.linkRoutes = config.linkRoutes
         self.linkDefaultSpaceID = UUID(uuidString: config.linkDefaultSpace)
         self.reuseOpenTabsForLinks = config.reuseOpenTabsForLinks
+        self.showLinkAddressesOnHover = config.showLinkAddressesOnHover
         self.tabCloseAction = TabCloseAction(rawValue: config.tabCloseAction) ?? .never
         self.openLinksInGroup = config.openLinksInGroup
         self.downloadLocation = config.downloadLocation
@@ -400,7 +410,8 @@ class TOMLSettingsManager: ObservableObject {
         toml += "[general]\n"
         toml += "default_search_engine = \(q(config.defaultSearchEngine))\n"
         toml += "custom_search_engine = \(q(config.customSearchEngineURL))\n"
-        toml += "web_developer_tools = \(config.webDeveloperTools)\n\n"
+        toml += "web_developer_tools = \(config.webDeveloperTools)\n"
+        toml += "show_link_addresses_on_hover = \(config.showLinkAddressesOnHover)\n\n"
 
         // Left out while they're Klar's own: no section means Klar's defaults
         if let siteShortcuts = config.siteShortcuts {
@@ -618,6 +629,8 @@ class TOMLSettingsManager: ObservableObject {
                 config.customSearchEngineURL = value
             case ("general", "web_developer_tools"):
                 config.webDeveloperTools = value.lowercased() == "true"
+            case ("general", "show_link_addresses_on_hover"):
+                config.showLinkAddressesOnHover = value.lowercased() == "true"
             case ("link_routing", "default_space"):
                 config.linkDefaultSpace = value
             case ("link_routing", "reuse_open_tabs"):

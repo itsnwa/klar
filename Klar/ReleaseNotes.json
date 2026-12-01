@@ -1,6 +1,9 @@
 [
   {
     "version": "unreleased",
+    "improvements": [
+      "Turn on Show link addresses on hover in Settings › Links to see where a link goes before clicking it."
+    ],
     "fixes": [
       "When you save a tab, the sidebar scrolls to its new spot and opens its group if needed."
     ]

@@ -15,6 +15,7 @@ private enum SyncedSetting: String, CaseIterable {
     /// A space's ID, or empty for the space in front.
     case linkDefaultSpace = "link_default_space"
     case reuseOpenTabsForLinks = "reuse_open_tabs_for_links"
+    case showLinkAddressesOnHover = "show_link_addresses_on_hover"
     case tabCloseAction = "close_action"
     case openLinksInGroup = "open_links_in_group"
     case appearance = "appearance_mode"
@@ -83,6 +84,7 @@ extension TOMLSettingsManager: CloudSyncSource {
         case .linkRoutes: return Self.json(linkRoutes)
         case .linkDefaultSpace: return linkDefaultSpaceID?.uuidString ?? ""
         case .reuseOpenTabsForLinks: return String(reuseOpenTabsForLinks)
+        case .showLinkAddressesOnHover: return String(showLinkAddressesOnHover)
         case .tabCloseAction: return tabCloseAction.rawValue
         case .openLinksInGroup: return String(openLinksInGroup)
         case .appearance: return appearanceMode.rawValue
@@ -125,6 +127,8 @@ extension TOMLSettingsManager: CloudSyncSource {
             if value.isEmpty || UUID(uuidString: value) != nil { linkDefaultSpaceID = UUID(uuidString: value) }
         case .reuseOpenTabsForLinks:
             if let enabled = Bool(value) { reuseOpenTabsForLinks = enabled }
+        case .showLinkAddressesOnHover:
+            if let enabled = Bool(value) { showLinkAddressesOnHover = enabled }
         case .tabCloseAction:
             if let action = TabCloseAction(rawValue: value) { tabCloseAction = action }
         case .openLinksInGroup:

@@ -1239,6 +1239,7 @@ class TabWebViewCoordinator: NSObject, ObservableObject, WKNavigationDelegate, W
     }
     
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        containerView?.clearHoveredLink()
         // A new document: edits reported for the last one are gone with it,
         // and so are its location requests, what was paused in it and the
         // autofill suggestions for its boxes.

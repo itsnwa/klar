@@ -897,6 +897,14 @@ class CustomWKUIDelegate: NSObject, WKUIDelegate {
         DownloadManager.shared.saveData(data, filename: filename, mimeType: mimeType, from: originatingURL)
     }
 
+    /// WebKit's hit test already resolves relative addresses and links in frames.
+    @objc(_webView:mouseDidMoveOverElement:withFlags:userInfo:)
+    func webView(_ webView: WKWebView, mouseDidMoveOverElement element: NSObject, withFlags flags: UInt, userInfo: AnyObject?) {
+        guard TOMLSettingsManager.shared.showLinkAddressesOnHover else { return }
+        let address = (element.privateValue(forKey: "absoluteLinkURL") as? URL)?.absoluteString
+        WebViewContainerView.container(of: webView)?.showHoveredLink(address)
+    }
+
     // MARK: - Context Menu
 
     /// WebKit shows its private UI delegate (`WKUIDelegatePrivate`) the
