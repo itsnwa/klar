@@ -65,6 +65,8 @@ struct SplitPanesView: View {
                 .overlay {
                     if isOnScreen && isLocked {
                         LockedPane(cornerRadius: paneCornerRadius)
+                    } else if isOnScreen {
+                        UnresponsivePane(tab: tab, cornerRadius: paneCornerRadius)
                     }
                 }
                 .layoutValue(key: SplitPaneRole.self, value: .tab(tab.id))
@@ -462,6 +464,68 @@ private struct LockedPane: View {
             RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                 .fill(EmptyStateView.backgroundColor)
         }
+    }
+}
+
+/// A page that stopped responding (`BrowserTab.isUnresponsive`): the frozen
+/// page dimmed, with a card offering to wait for it or reload it, which
+/// ends its web process (`TabWebViewCoordinator.reloadUnresponsivePage`).
+/// Nothing while the page answers; the card is only in the hierarchy while
+/// it shows, its glass following the pane.
+private struct UnresponsivePane: View {
+    @ObservedObject var tab: BrowserTab
+    let cornerRadius: CGFloat
+
+    var body: some View {
+        ZStack {
+            if tab.isUnresponsive {
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .fill(.black.opacity(0.25))
+                    .transition(.opacity)
+                card
+                    .transition(.scale(scale: 0.9).combined(with: .opacity))
+            }
+        }
+        .animation(.spring(response: 0.35, dampingFraction: 0.85), value: tab.isUnresponsive)
+    }
+
+    private var card: some View {
+        VStack(spacing: 6) {
+            Image(systemName: "hourglass")
+                .font(.system(size: 28))
+                .foregroundStyle(.secondary)
+                .padding(.bottom, 6)
+            Text("This page isn't responding")
+                .font(.title3.weight(.semibold))
+            Text(detail)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 10) {
+                // WebKit tells again only once the page has answered and stopped again
+                Button("Wait") {
+                    tab.isUnresponsive = false
+                }
+                Button("Reload Page") {
+                    TabWebViewCoordinator.coordinator(for: tab.id)?.reloadUnresponsivePage()
+                }
+                .buttonStyle(.borderedProminent)
+            }
+            .controlSize(.large)
+            .padding(.top, 12)
+        }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: 340)
+        .padding(24)
+        .spaceGlass(in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .glassEffectTransition(.identity)
+        .shadow(color: .black.opacity(0.15), radius: 12, y: 6)
+        .padding(16)
+    }
+
+    private var detail: String {
+        let host = URL(string: tab.url)?.host(percentEncoded: false).map { $0.hasPrefix("www.") ? String($0.dropFirst(4)) : $0 }
+        let busy = host.map { "\($0) is busy and doesn't answer." } ?? "It's busy and doesn't answer."
+        return busy + " Wait for it to finish, or reload it to start it again."
     }
 }
 

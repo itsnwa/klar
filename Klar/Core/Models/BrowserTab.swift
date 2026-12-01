@@ -62,7 +62,13 @@ class BrowserTab: ObservableObject, Identifiable, Equatable, Codable {
     
     // Track if tab is currently showing an error page
     @Published var isShowingErrorPage: Bool = false
-    
+
+    /// The page's web process stopped answering (a script that never
+    /// yields): its pane offers Wait and Reload Page over the frozen page
+    /// (`UnresponsivePane`) until it answers again or ends. Set by its
+    /// coordinator, from WebKit's private responsiveness callbacks.
+    @Published var isUnresponsive = false
+
     // Per-tab Find state persistence
     var findState: FindState?
 

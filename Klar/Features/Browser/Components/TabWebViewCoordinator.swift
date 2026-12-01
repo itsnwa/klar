@@ -49,6 +49,10 @@ class TabWebViewCoordinator: NSObject, ObservableObject, WKNavigationDelegate, W
     private var lastWebProcessTermination: Date?
     private static let repeatedCrashInterval: TimeInterval = 30
 
+    /// Klar is ending the page's process because it stopped responding
+    /// (`reloadUnresponsivePage`): its end is no crash.
+    private var isEndingUnresponsivePage = false
+
     /// Tells an answer to the latest suspend check from a stale one.
     private var suspendCheckGeneration = 0
 
@@ -659,6 +663,12 @@ class TabWebViewCoordinator: NSObject, ObservableObject, WKNavigationDelegate, W
             }
         }
 
+        // Its next web view starts out answering
+        if tab.isUnresponsive {
+            let tab = self.tab
+            DispatchQueue.main.async { tab.isUnresponsive = false }
+        }
+
         Self.forgetCoordinator(for: tab.id, owner: ObjectIdentifier(self))
         webView.navigationDelegate = nil
         webView.uiDelegate = nil
@@ -1264,12 +1274,23 @@ class TabWebViewCoordinator: NSObject, ObservableObject, WKNavigationDelegate, W
     /// Settings › Feature Flags) went on crashing twice a second, with the
     /// stuck-load recovery reloading too. Now: a background tab reloads
     /// when it's shown again, the active one reloads once, and a second
-    /// crash soon after shows an error page instead.
+    /// crash soon after shows an error page instead. Ended by Reload Page
+    /// (`reloadUnresponsivePage`), it isn't a crash: it reloads, and
+    /// doesn't count toward one.
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        let endedByKlar = isEndingUnresponsivePage
+        isEndingUnresponsivePage = false
+        tab.isUnresponsive = false
+
         let now = Date()
-        let crashedRecently = lastWebProcessTermination.map { now.timeIntervalSince($0) < Self.repeatedCrashInterval } ?? false
-        lastWebProcessTermination = now
-        logWarning(.webView, "Web content process of tab \(tab.id.uuidString.prefix(8)) ended\(crashedRecently ? " again" : "")")
+        let crashedRecently = !endedByKlar
+            && (lastWebProcessTermination.map { now.timeIntervalSince($0) < Self.repeatedCrashInterval } ?? false)
+        if endedByKlar {
+            logInfo(.webView, "Ended the unresponsive page of tab \(tab.id.uuidString.prefix(8)) to reload it")
+        } else {
+            lastWebProcessTermination = now
+            logWarning(.webView, "Web content process of tab \(tab.id.uuidString.prefix(8)) ended\(crashedRecently ? " again" : "")")
+        }
 
         tab.isLoading = false
         tab.estimatedProgress = 0
@@ -1287,7 +1308,51 @@ class TabWebViewCoordinator: NSObject, ObservableObject, WKNavigationDelegate, W
             webView.load(URLRequest(url: url))
         }
     }
-    
+
+    // MARK: - A page that stops responding
+
+    /// The page's web process didn't answer within WebKit's time limit
+    /// (about 3 s), mostly a script that never yields: WebKit's private
+    /// `WKNavigationDelegatePrivate` method. WebKit only checks while it
+    /// waits for an answer, such as to a click or a key, so it's mostly a
+    /// page on screen. Its pane shows Wait and Reload Page (`UnresponsivePane`).
+    @objc(_webViewWebProcessDidBecomeUnresponsive:)
+    func webViewWebProcessDidBecomeUnresponsive(_ webView: WKWebView) {
+        guard !isCleanedUp, webView === self.webView else { return }
+        logWarning(.webView, "Page of tab \(tab.id.uuidString.prefix(8)) stopped responding")
+        tab.isUnresponsive = true
+    }
+
+    /// It answers again: whatever kept it busy has finished.
+    @objc(_webViewWebProcessDidBecomeResponsive:)
+    func webViewWebProcessDidBecomeResponsive(_ webView: WKWebView) {
+        guard !isCleanedUp, webView === self.webView else { return }
+        if tab.isUnresponsive {
+            logInfo(.webView, "Page of tab \(tab.id.uuidString.prefix(8)) responds again")
+            tab.isUnresponsive = false
+        }
+    }
+
+    /// Reload Page: a reload waits for the stuck script like everything
+    /// else the page is sent, so its web process is ended instead
+    /// (`_killWebContentProcessAndResetState`, which, unlike
+    /// `_killWebContentProcess`, tells the navigation delegate and leaves
+    /// the web view able to load again), and the page loads again in a new
+    /// one (`webViewWebContentProcessDidTerminate`). Pages sharing the
+    /// process, such as a window it opened, end with it and are handled as
+    /// crashed.
+    func reloadUnresponsivePage() {
+        guard !isCleanedUp else { return }
+        let killSelector = NSSelectorFromString("_killWebContentProcessAndResetState")
+        guard webView.responds(to: killSelector) else {
+            tab.isUnresponsive = false
+            webView.reload()
+            return
+        }
+        isEndingUnresponsivePage = true
+        webView.perform(killSelector)
+    }
+
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         // Check cleanup state before proceeding
         guard !isCleanedUp else { return }
