@@ -23,6 +23,20 @@ enum SitePermission: String, CaseIterable {
         case .location: return "location"
         }
     }
+
+    /// Its name in the Permissions API (`navigator.permissions.query`).
+    var webPermissionName: String {
+        switch self {
+        case .camera: return "camera"
+        case .microphone: return "microphone"
+        case .location: return "geolocation"
+        }
+    }
+
+    init?(webPermissionName: String) {
+        guard let permission = Self.allCases.first(where: { $0.webPermissionName == webPermissionName }) else { return nil }
+        self = permission
+    }
 }
 
 enum SitePermissionDecision: String, CaseIterable {
@@ -52,12 +66,22 @@ final class SitePermissionsManager: ObservableObject {
     private static let defaultsKey = "com.itsnwa.browser.sitePermissions"
 
     /// Host → its answers other than Ask.
-    @Published private(set) var decisions: [String: [SitePermission: SitePermissionDecision]]
+    @Published private(set) var decisions: [String: [SitePermission: SitePermissionDecision]] {
+        didSet { announceChanges(from: oldValue, to: decisions) }
+    }
 
     /// Answers given in private tabs: kept in memory, for the private
     /// session only (SpaceManager.endPrivateSession), so the sites stay out
     /// of what Klar keeps. They count in every tab until then.
-    private var privateDecisions: [String: [SitePermission: SitePermissionDecision]] = [:]
+    private var privateDecisions: [String: [SitePermission: SitePermissionDecision]] = [:] {
+        didSet { announceChanges(from: oldValue, to: privateDecisions) }
+    }
+
+    /// The origins whose pages asked what they may use
+    /// (`permissionState(named:in:origin:)`), by the host whose answers they
+    /// got, to tell them when those change. WebKit makes no
+    /// `WKSecurityOrigin` for a host otherwise. In memory only.
+    private var queriedOrigins: [String: [String: WKSecurityOrigin]] = [:]
 
     /// Prompts on screen, by host and what they ask for, with everyone
     /// waiting for the answer.
@@ -189,6 +213,55 @@ final class SitePermissionsManager: ObservableObject {
         default:
             return false
         }
+    }
+
+    // MARK: - Permissions API
+
+    /// What `navigator.permissions.query` says the page in `webView` may
+    /// use (asked by `CustomWKUIDelegate`): the answers `requestAccess`
+    /// goes by, so a site that's allowed or blocked doesn't show a banner
+    /// asking for what it already has, or can't have. Refused where the
+    /// page can't ask; other permissions (notifications, screen wake lock)
+    /// are "prompt", as WebKit answers without a delegate. WebKit itself
+    /// reports a refusal of camera, microphone or location as "prompt"
+    /// until one comes in that page, so a site can't tell it was blocked
+    /// without asking.
+    func permissionState(named name: String, in webView: WKWebView, origin: WKSecurityOrigin) -> WKPermissionDecision {
+        guard let permission = SitePermission(webPermissionName: name) else { return .prompt }
+        guard let url = webView.url, Self.canAsk(from: url), let host = url.host?.lowercased() else { return .deny }
+        queriedOrigins[host, default: [:]]["\(origin.protocol)://\(origin.host):\(origin.port)"] = origin
+        switch decision(for: permission, on: host) {
+        case .ask: return .prompt
+        case .allow: return .grant
+        case .block: return .deny
+        }
+    }
+
+    /// Tells the pages that asked about a site whose answers changed (in
+    /// its settings, a prompt, from iCloud, private tabs closing), so WebKit
+    /// asks again and their `PermissionStatus` fires `change`.
+    private func announceChanges(
+        from old: [String: [SitePermission: SitePermissionDecision]],
+        to new: [String: [SitePermission: SitePermissionDecision]]
+    ) {
+        guard !queriedOrigins.isEmpty else { return }
+        for (host, origins) in queriedOrigins where old[host] != new[host] {
+            for permission in SitePermission.allCases where old[host]?[permission] != new[host]?[permission] {
+                for origin in origins.values {
+                    Self.announceChange(of: permission, for: origin)
+                }
+            }
+        }
+    }
+
+    /// Private (`+[WKWebView _permissionChanged:forOrigin:]`): reaches the
+    /// pages of that origin in every web process.
+    private static func announceChange(of permission: SitePermission, for origin: WKSecurityOrigin) {
+        let selector = NSSelectorFromString("_permissionChanged:forOrigin:")
+        guard let method = class_getClassMethod(WKWebView.self, selector) else { return }
+        typealias PermissionChanged = @convention(c) (AnyClass, Selector, NSString, WKSecurityOrigin) -> Void
+        let permissionChanged = unsafeBitCast(method_getImplementation(method), to: PermissionChanged.self)
+        permissionChanged(WKWebView.self, selector, permission.webPermissionName as NSString, origin)
     }
 
     /// "camera", "camera and microphone".

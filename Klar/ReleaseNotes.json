@@ -14,7 +14,8 @@
       "Links meant to download a file, and files a site sends as downloads, save to your downloads instead of opening in the tab, also in popup windows, and Download Linked File and Download Video in a page’s menu save the file.",
       "Pages you’ve typed into ask before you leave, reload or close them, so you don’t lose what you wrote.",
       "An address typed without https:// that ends in a file’s name, like example.com/page.html or localhost:3000/notes.md, opens the website’s page, and a file on your Mac that isn’t there shows File Not Found.",
-      "Games and 3D viewers on the web can take the pointer as you click into them, to look around by moving the mouse, and Esc gives it back."
+      "Games and 3D viewers on the web can take the pointer as you click into them, to look around by moving the mouse, and Esc gives it back.",
+      "Sites you’ve allowed to use your camera, microphone or location know it, so they no longer ask you to allow it every time you visit."
     ]
   },
   {

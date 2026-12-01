@@ -229,6 +229,14 @@ class CustomWKUIDelegate: NSObject, WKUIDelegate {
         }
     }
 
+    /// `navigator.permissions.query`: the site's answers, as above
+    /// (SitePermissionsManager). Private (WKUIDelegatePrivate); without it
+    /// every page heard "prompt".
+    @objc(_webView:queryPermission:forOrigin:completionHandler:)
+    func webView(_ webView: WKWebView, queryPermission name: String, for origin: WKSecurityOrigin, completionHandler: @escaping @MainActor (WKPermissionDecision) -> Void) {
+        completionHandler(SitePermissionsManager.shared.permissionState(named: name, in: webView, origin: origin))
+    }
+
     /// Screen sharing (getDisplayMedia): the system's picker, which asks
     /// every time, so there's no answer of Klar's own to keep. Answered
     /// Screen or Window, it offers both. Not from a locked private tab,
