@@ -527,7 +527,8 @@ class CustomWKUIDelegate: NSObject, WKUIDelegate {
         
         logDebug(.webView, "Popup window size: \(width) x \(height)")
         
-        // Center the popup relative to the parent window
+        // Centered on the opener's window. WebKit then moves it where the
+        // opener asked, if it gave a left or top (setWindowFrame).
         let parentFrame = parentWindow.frame
         let x = parentFrame.midX - width / 2
         let y = parentFrame.midY - height / 2
@@ -881,6 +882,12 @@ class CustomWKUIDelegate: NSObject, WKUIDelegate {
     @objc(_webViewFullscreenMayReturnToInline:)
     func webViewFullscreenMayReturnToInline(_ webView: WKWebView) {
         NSApp.activate()
+        show(webView)
+    }
+
+    /// Brings the page forward: a popup's window, or the tab, selected in
+    /// its window
+    private func show(_ webView: WKWebView) {
         if popupWebViews.contains(webView) {
             if let window = webView.window {
                 bringForward(window)
@@ -900,6 +907,44 @@ class CustomWKUIDelegate: NSObject, WKUIDelegate {
             window.deminiaturize(nil)
         }
         window.makeKeyAndOrderFront(nil)
+    }
+
+    // MARK: - Window Focus and Frames
+
+    /// `w.focus()` from the page that opened `w` (WKUIDelegatePrivate):
+    /// the popup or tab it opened comes forward. WebKit only asks while
+    /// the opener's page is in the active window and on screen, so Klar is
+    /// in front already. A page focusing itself or its opener
+    /// (`opener.focus()`), and `window.blur()`, never get here: WebKit
+    /// restricts window focus (its WindowFocusRestricted, left on), so a
+    /// page can't pull itself forward or push itself back.
+    @objc(_focusWebView:)
+    func focusWebView(_ webView: WKWebView) {
+        guard !isLocked else { return }
+        show(webView)
+    }
+
+    /// The page's window frame (WKUIDelegatePrivate), in AppKit's screen
+    /// coordinates, which WebKit turns into the page's `screenX`,
+    /// `screenY`, `outerWidth` and `outerHeight` (without it they were all
+    /// 0, and a sign-in popup centered on its opener went to the corner of
+    /// the screen). A background tab's is its browser window's.
+    @objc(_webView:getWindowFrameWithCompletionHandler:)
+    func webView(_ webView: WKWebView, getWindowFrameWithCompletionHandler completionHandler: @escaping @MainActor (CGRect) -> Void) {
+        completionHandler(webView.presentationWindow?.frame ?? .zero)
+    }
+
+    /// A page moving or resizing its window (WKUIDelegatePrivate):
+    /// `moveTo`, `resizeTo` and the like, and WebKit placing a new popup
+    /// where its opener asked (`window.open`'s `left`, `top`, `width` and
+    /// `height`). In AppKit's screen coordinates, title bar included;
+    /// WebKit has already kept it on the screen and at least 100 by 100.
+    /// Only popup windows: a browser window is the person's to place.
+    @objc(_webView:setWindowFrame:)
+    func webView(_ webView: WKWebView, setWindowFrame frame: CGRect) {
+        guard popupWebViews.contains(webView), let window = webView.window,
+              frame.width > 0, frame.height > 0 else { return }
+        window.setFrame(frame, display: true)
     }
 
     // MARK: - Pointer Lock
