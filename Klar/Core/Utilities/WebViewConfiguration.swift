@@ -8,7 +8,22 @@ import CoreLocation
 class WebViewConfiguration {
     static let shared = WebViewConfiguration()
 
-    nonisolated static let safariUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.4 Safari/605.1.15"
+    /// Safari's user agent, as the Safari on this Mac sends it: sites
+    /// compare what a browser says it is with what it can do (see Apple Pay
+    /// in `createConfiguration`).
+    nonisolated static let safariUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/\(safariVersion) Safari/605.1.15"
+
+    /// The installed Safari's version ("27.2"), else the system's, which
+    /// Safari's has been numbered with since 26.
+    nonisolated private static var safariVersion: String {
+        if let version = Bundle(path: "/Applications/Safari.app")?
+            .object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
+           !version.isEmpty {
+            return version
+        }
+        let system = ProcessInfo.processInfo.operatingSystemVersion
+        return "\(system.majorVersion).\(system.minorVersion)"
+    }
 
     // One WebKit process pool for all of Klar's web views. A configuration
     // made with init() gets a pool of its own, and each pool lists every
@@ -70,6 +85,14 @@ class WebViewConfiguration {
         // The Badging API (navigator.setAppBadge), off in WebKit by default:
         // a count on the tab's row and pinned tile (BrowserTab.appBadge)
         setPreference("_setAppBadgeEnabled:", true, on: configuration.preferences)
+
+        // ApplePaySession, as in Safari: Cloudflare's human verification
+        // fails a browser that says it's Safari without it. Pages are told
+        // Apple Pay isn't available here (ApplePayAvailability), so they
+        // offer no Apple Pay button that couldn't pay.
+        if ApplePayAvailability.reportsUnavailable {
+            setPreference("_setApplePayEnabled:", true, on: configuration.preferences)
+        }
 
         applyWebKitFeatureOverrides(on: configuration.preferences)
         applyPasskeySetting(on: configuration.preferences)
@@ -1321,4 +1344,28 @@ class WebViewConfiguration {
         setEnabled(preferences, setSel, enabled, target)
         return true
     }
+}
+
+/// Apple Pay as pages see it. WebKit answers `ApplePaySession.canMakePayments()`,
+/// `canMakePaymentsWithActiveCard()` and `PaymentRequest.canMakePayment()`
+/// with PassKit's `+[PKPaymentAuthorizationViewController canMakePayments]`,
+/// asked in Klar's process on a queue of its own. PassKit's payment sheet
+/// only opens for Safari (it refuses Klar: "not entitled for merchant
+/// session"), so that answers NO here: pages see a Mac that can't pay with
+/// Apple Pay, as Safari would show them, and leave their Apple Pay buttons out.
+nonisolated enum ApplePayAvailability {
+    /// Whether pages are told Apple Pay isn't available. Without it, WebKit's
+    /// Apple Pay stays off, rather than offering buttons that can't pay.
+    static let reportsUnavailable: Bool = {
+        guard dlopen("/System/Library/Frameworks/PassKit.framework/PassKit", RTLD_LAZY) != nil,
+              let controller = NSClassFromString("PKPaymentAuthorizationViewController"),
+              let method = class_getClassMethod(controller, NSSelectorFromString("canMakePayments"))
+        else {
+            logError(.webView, "PassKit's canMakePayments wasn't found; Apple Pay stays off")
+            return false
+        }
+        let cannotPay: @Sendable @convention(block) (AnyObject) -> Bool = { _ in false }
+        method_setImplementation(method, imp_implementationWithBlock(cannotPay))
+        return true
+    }()
 }

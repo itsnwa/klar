@@ -5,7 +5,8 @@
       "Turn on Show link addresses on hover in Settings › Links to see where a link goes before clicking it."
     ],
     "fixes": [
-      "When you save a tab, the sidebar scrolls to its new spot and opens its group if needed."
+      "When you save a tab, the sidebar scrolls to its new spot and opens its group if needed.",
+      "Cloudflare’s Verify you are human checks pass in Klar, in a site’s sign-in form and on its full-page check."
     ]
   },
   {
