@@ -89,9 +89,15 @@ class WebViewConfiguration {
         // ApplePaySession, as in Safari: Cloudflare's human verification
         // fails a browser that says it's Safari without it. Pages are told
         // Apple Pay isn't available here (ApplePayAvailability), so they
-        // offer no Apple Pay button that couldn't pay.
+        // offer no Apple Pay button that couldn't pay, except through Apple's
+        // Apple Pay JS SDK, which pays by a code scanned with an iPhone.
         if ApplePayAvailability.reportsUnavailable {
             setPreference("_setApplePayEnabled:", true, on: configuration.preferences)
+            configuration.userContentController.addUserScript(WKUserScript(
+                source: ApplePayAvailability.sdkScript,
+                injectionTime: .atDocumentStart,
+                forMainFrameOnly: false
+            ))
         }
 
         applyWebKitFeatureOverrides(on: configuration.preferences)
@@ -1350,10 +1356,54 @@ class WebViewConfiguration {
 /// `canMakePaymentsWithActiveCard()` and `PaymentRequest.canMakePayment()`
 /// with PassKit's `+[PKPaymentAuthorizationViewController canMakePayments]`,
 /// asked in Klar's process on a queue of its own. PassKit's payment sheet
-/// only opens for Safari (it refuses Klar: "not entitled for merchant
-/// session"), so that answers NO here: pages see a Mac that can't pay with
-/// Apple Pay, as Safari would show them, and leave their Apple Pay buttons out.
+/// refuses Klar ("not entitled for merchant session": a website's payment
+/// needs `com.apple.developer.web-payments`, which Apple hasn't given Klar,
+/// or Safari's private entitlements), so that answers NO here: pages see a
+/// Mac that can't pay with Apple Pay, as Safari would show them, and leave
+/// their Apple Pay buttons out.
+///
+/// Except sites that use Apple's Apple Pay JS SDK: they offer Apple Pay as in
+/// any other browser, paid on an iPhone by scanning a code (`sdkScript`).
 nonisolated enum ApplePayAvailability {
+    /// Hides WebKit's `ApplePaySession` from Apple's Apple Pay JS SDK alone,
+    /// in every frame. The SDK puts in a session of its own when a page has
+    /// none (Apple Pay in browsers other than Safari: its button, then a code
+    /// to scan with an iPhone, in a frame from Apple), and keeps WebKit's
+    /// otherwise, which can't pay here. Every other script gets WebKit's
+    /// (Cloudflare's checks look for it) until a script sets another: from
+    /// then on, the page's scripts get the SDK's too. The SDK is a script
+    /// from Apple's CDN (`document.currentScript`, else a frame of the
+    /// stack, for a module or a callback).
+    static let sdkScript = #"""
+    (() => {
+        const webKitSession = window.ApplePaySession;
+        if (typeof webKitSession !== 'function') return;
+        const sdk = 'https://applepay.cdn-apple.com/jsapi/';
+        const isSDK = () => {
+            const script = document.currentScript;
+            if (script && typeof script.src === 'string') return script.src.startsWith(sdk);
+            const stack = new Error().stack;
+            return typeof stack === 'string' && stack.includes(sdk);
+        };
+        let replaced = false;
+        let replacement;
+        try {
+            Object.defineProperty(window, 'ApplePaySession', {
+                configurable: true,
+                enumerable: false,
+                get() {
+                    if (replaced) return replacement;
+                    return isSDK() ? undefined : webKitSession;
+                },
+                set(value) {
+                    replaced = true;
+                    replacement = value;
+                },
+            });
+        } catch (e) {}
+    })();
+    """#
+
     /// Whether pages are told Apple Pay isn't available. Without it, WebKit's
     /// Apple Pay stays off, rather than offering buttons that can't pay.
     static let reportsUnavailable: Bool = {

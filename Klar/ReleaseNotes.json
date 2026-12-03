@@ -2,7 +2,8 @@
   {
     "version": "unreleased",
     "improvements": [
-      "Turn on Show link addresses on hover in Settings › Links to see where a link goes before clicking it."
+      "Turn on Show link addresses on hover in Settings › Links to see where a link goes before clicking it.",
+      "Sites that offer Apple Pay in any browser offer it in Klar too: you pay by scanning a code with your iPhone."
     ],
     "fixes": [
       "When you save a tab, the sidebar scrolls to its new spot and opens its group if needed.",
