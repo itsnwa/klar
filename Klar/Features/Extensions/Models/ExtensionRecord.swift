@@ -34,6 +34,9 @@ nonisolated struct ExtensionRecord: Codable, Identifiable, Equatable {
     var deniedMatchPatterns: [String: Date] = [:]
     var hasRequestedOptionalAccessToAllHosts = false
 
+    /// The extension can make its action button toggle its side panel.
+    var sidePanelOpensOnAction: Bool?
+
     /// A store update that asks for more than the user allowed so far; it
     /// waits for the user's approval in Settings › Extensions.
     var pendingUpdateVersion: String?

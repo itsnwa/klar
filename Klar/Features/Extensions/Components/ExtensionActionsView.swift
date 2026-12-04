@@ -176,6 +176,17 @@ enum ExtensionMenus {
 
         if !running.isEmpty {
             menu.addItem(.separator())
+            let session = BrowserWindowSession.current
+            let panels = running.filter { manager.extensionPages.canOpenPanel(for: $0.id, in: session) }
+            if !panels.isEmpty {
+                let openItem = NSMenuItem(title: "Open Side Panel", action: nil, keyEquivalent: "")
+                let openMenu = NSMenu()
+                for item in panels {
+                    openMenu.addItem(ClosureMenuItem(title: item.name) { manager.openSidePanel(for: item.id) })
+                }
+                openItem.submenu = openMenu
+                menu.addItem(openItem)
+            }
             let pinItem = NSMenuItem(title: "Pin to URL Bar", action: nil, keyEquivalent: "")
             let pinMenu = NSMenu()
             for item in running {
@@ -210,6 +221,9 @@ enum ExtensionMenus {
         }
         if manager.context(for: id)?.optionsPageURL != nil {
             menu.addItem(ClosureMenuItem(title: "Options") { manager.openOptionsPage(for: id) })
+        }
+        if manager.extensionPages.canOpenPanel(for: id, in: BrowserWindowSession.current) {
+            menu.addItem(ClosureMenuItem(title: "Open Side Panel") { manager.openSidePanel(for: id) })
         }
         menu.addItem(ClosureMenuItem(title: "Unpin from URL Bar") { manager.setPinned(false, for: id) })
         menu.addItem(ClosureMenuItem(title: "Manage Extensions…") {

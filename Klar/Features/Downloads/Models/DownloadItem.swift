@@ -4,13 +4,33 @@ import UniformTypeIdentifiers
 import WebKit
 
 class DownloadItem: ObservableObject, Identifiable {
+    /// A download an extension started (downloads.download)
+    struct ExtensionRequest {
+        let owner: String
+        /// Its name, or a path below the download folder
+        let filename: String?
+        /// Replaces a file already there instead of taking another name
+        let overwrites: Bool
+    }
+
     let id = UUID()
+    let extensionRequest: ExtensionRequest?
+    let startedAt = Date()
+    /// From a private tab: left out of what extensions see
+    var isPrivate = false
+    var responseMIMEType = ""
+    var responseURL: URL?
     @Published var url: URL
     @Published var filename: String
     @Published var fileSize: Int64 = 0
     @Published var downloadedBytes: Int64 = 0
     @Published var progress: Double = 0.0
-    @Published var state: DownloadState = .downloading
+    @Published var state: DownloadState = .downloading {
+        didSet {
+            if endedAt == nil, [.completed, .failed, .cancelled].contains(state) { endedAt = Date() }
+        }
+    }
+    private(set) var endedAt: Date?
     @Published var downloadSpeed: Double = 0.0 // bytes per second
     @Published var destinationURL: URL?
     @Published var partialURL: URL? // .kldownload file during progress
@@ -26,7 +46,7 @@ class DownloadItem: ObservableObject, Identifiable {
     /// which pausing relies on.
     var canPause = false
     /// Where a paused or interrupted download continues from.
-    var resumeData: Data?
+    @Published var resumeData: Data?
     /// The data store of the tab it came from (a private tab's, a separate
     /// profile's), for resuming it once that tab is gone.
     var websiteDataStore: WKWebsiteDataStore?
@@ -42,8 +62,9 @@ class DownloadItem: ObservableObject, Identifiable {
         case cancelled
     }
 
-    init(url: URL, filename: String? = nil) {
+    init(url: URL, filename: String? = nil, extensionRequest: ExtensionRequest? = nil) {
         self.url = url
+        self.extensionRequest = extensionRequest
         let finalFilename = filename ?? (url.lastPathComponent.isEmpty ? "download" : url.lastPathComponent)
         self.filename = finalFilename
         self.lastUpdateTime = Date()

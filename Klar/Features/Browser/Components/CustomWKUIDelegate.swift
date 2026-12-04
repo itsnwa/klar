@@ -894,7 +894,8 @@ class CustomWKUIDelegate: NSObject, WKUIDelegate {
             filename += ".\(fileExtension)"
         }
         logDebug(.webView, "Saving \(filename) (\(mimeType)) from the page")
-        DownloadManager.shared.saveData(data, filename: filename, mimeType: mimeType, from: originatingURL)
+        DownloadManager.shared.saveData(data, filename: filename, mimeType: mimeType, from: originatingURL,
+                                        isPrivate: webView.isPrivateBrowsing)
     }
 
     /// WebKit's hit test already resolves relative addresses and links in frames.

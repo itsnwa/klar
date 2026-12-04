@@ -53,6 +53,9 @@ final class OpenTabStore {
 
     /// In the sidebar's order
     private(set) var tabs: [OpenTab] = []
+    /// Sent as anything here changes (with each save): the open tabs, their
+    /// order or their groups
+    let didChange = PassthroughSubject<Void, Never>()
     /// Closed here, and when: iCloud deletes them even when this Mac didn't
     /// tell it of them this session (closed before its first sync), and an
     /// earlier copy coming back from iCloud doesn't open them again. For a
@@ -273,6 +276,14 @@ final class OpenTabStore {
             }
         }
         return result
+    }
+
+    /// Every group of regular tabs, in the order of their first tabs, then
+    /// those only pages that aren't open tabs yet are joining
+    var groups: [OpenTabGroup] {
+        var seen: Set<UUID> = []
+        return (tabs.compactMap(\.group) + pendingGroups.values.sorted { $0.title < $1.title })
+            .filter { seen.insert($0.id).inserted }
     }
 
     /// The group with this ID, as its tabs have it, while it has any
@@ -800,6 +811,7 @@ final class OpenTabStore {
     }
 
     private func save() {
+        didChange.send()
         saveWorkItem?.cancel()
         let item = DispatchWorkItem { [weak self] in
             self?.saveNow()

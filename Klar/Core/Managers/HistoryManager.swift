@@ -195,6 +195,52 @@ final class HistoryManager: ObservableObject {
         }
     }
 
+    /// Entries last visited from `start` until before `end` whose title or
+    /// URL contain each word of `text` (every entry when it has none),
+    /// newest first: an extension's history.search.
+    func entries(matching text: String, visitedFrom start: Date, before end: Date, limit: Int) async -> [HistoryEntryData] {
+        let words = text.split(whereSeparator: \.isWhitespace).map(String.init)
+        return await store.perform(or: []) { database in
+            var values: [SQLiteValue?] = []
+            let from: String
+            var conditions: [String] = []
+            // The index can't find a word under three characters: then
+            // every word is looked for by scanning the table.
+            if !words.isEmpty, words.allSatisfy({ $0.unicodeScalars.count >= 3 }) {
+                from = "pages_search JOIN pages ON pages.id = pages_search.rowid"
+                conditions.append("pages_search MATCH ?")
+                values.append(words.map(Self.ftsPhrase).joined(separator: " AND "))
+            } else {
+                from = "pages"
+                for word in words {
+                    conditions.append("(pages.title LIKE ? ESCAPE '\\' OR pages.url LIKE ? ESCAPE '\\')")
+                    let pattern = "%" + Self.likeEscaped(word) + "%"
+                    values.append(contentsOf: [pattern, pattern])
+                }
+            }
+            conditions.append("last_visited_at >= ?")
+            conditions.append("last_visited_at < ?")
+            values.append(contentsOf: [start, end, limit] as [SQLiteValue?])
+            return Self.fetchEntries("""
+                SELECT pages.url, pages.title, last_visited_at, visit_count FROM \(from)
+                WHERE \(conditions.joined(separator: " AND "))
+                ORDER BY last_visited_at DESC LIMIT ?
+                """, values, in: database)
+        }
+    }
+
+    /// The most visited entries of those visited since `start`: an
+    /// extension's topSites.get.
+    func mostVisitedEntries(since start: Date, limit: Int) async -> [HistoryEntryData] {
+        await store.perform(or: []) { database in
+            Self.fetchEntries("""
+                SELECT url, title, last_visited_at, visit_count FROM pages
+                WHERE last_visited_at >= ?
+                ORDER BY \(SearchOrder.mostVisited.rawValue) LIMIT ?
+                """, [start, limit], in: database)
+        }
+    }
+
     /// Clear all history
     func clearHistory() {
         recentEntries = []
@@ -414,15 +460,19 @@ final class HistoryManager: ObservableObject {
                 """, [ftsPhrase(query), limit], in: database)
         }
 
-        let escaped = query
-            .replacingOccurrences(of: "\\", with: "\\\\")
-            .replacingOccurrences(of: "%", with: "\\%")
-            .replacingOccurrences(of: "_", with: "\\_")
         return fetchEntries("""
             SELECT url, title, last_visited_at, visit_count FROM pages
             WHERE title LIKE ?1 ESCAPE '\\' OR url LIKE ?1 ESCAPE '\\'
             ORDER BY \(order.rawValue) LIMIT ?2
-            """, ["%\(escaped)%", limit], in: database)
+            """, ["%\(likeEscaped(query))%", limit], in: database)
+    }
+
+    /// Text matched as it is by LIKE … ESCAPE '\'
+    private nonisolated static func likeEscaped(_ text: String) -> String {
+        text
+            .replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "%", with: "\\%")
+            .replacingOccurrences(of: "_", with: "\\_")
     }
 
     /// One quoted phrase: the text as typed, not FTS query syntax.

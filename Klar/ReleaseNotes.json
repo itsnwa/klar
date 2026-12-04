@@ -1,6 +1,13 @@
 [
   {
     "version": "unreleased",
+    "new": [
+      {
+        "symbol": "puzzlepiece.extension",
+        "title": "More from Chrome extensions",
+        "detail": "Extensions can open a side panel beside your page and work with your history, saved tabs, tab groups and recently closed tabs, so the ChatGPT extension can look things up, bookmark and group your tabs for you."
+      }
+    ],
     "improvements": [
       "Turn on Show link addresses on hover in Settings › Links to see where a link goes before clicking it.",
       "Sites that offer Apple Pay in any browser offer it in Klar too: you pay by scanning a code with your iPhone."

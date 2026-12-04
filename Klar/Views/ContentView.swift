@@ -183,11 +183,7 @@ struct BrowserContentArea: View {
                 ? EmptyStateView.backgroundColor
                 : tabManager.activeTab?.backgroundColor ?? EmptyStateView.backgroundColor
         BrowserView(isSidebarFloating: sidebarStateManager.isFloating)
-            .modifier(ContentAreaShape(
-                pageColor: pageColor,
-                windowCornerRadius: windowState.cornerRadius,
-                isFullScreen: windowState.isFullScreen
-            ))
+            .modifier(ContentAreaShape(pageColor: pageColor, windowState: windowState))
             .animation(.easeInOut(duration: 0.15), value: pageColor)
             // The hosting view's own, which empty panes report their frames
             // in for the command palette
@@ -236,11 +232,10 @@ private struct SidebarMaterial: View {
 ///
 /// Observes the settings here rather than in ContentView, whose whole body
 /// would re-run on every settings change.
-private struct ContentAreaShape: ViewModifier {
-    /// The active page's background color
+struct ContentAreaShape: ViewModifier {
+    /// The active page's background color. A panel draws its own background.
     let pageColor: Color
-    let windowCornerRadius: CGFloat
-    let isFullScreen: Bool
+    let windowState: WindowState
     @ObservedObject private var settings = TOMLSettingsManager.shared
 
     private static let inset = BrowserWindowLayoutView.pageInset
@@ -248,7 +243,8 @@ private struct ContentAreaShape: ViewModifier {
     private static let insets = EdgeInsets(top: inset, leading: 0, bottom: inset, trailing: inset)
 
     func body(content: Content) -> some View {
-        let isInset = settings.insetWebView && !isFullScreen
+        let isInset = settings.insetWebView && !windowState.isFullScreen
+        let windowCornerRadius = windowState.cornerRadius
         let shape = ConcentricRectangle(
             corners: isInset ? .concentric(minimum: .fixed(Self.minimumInsetCornerRadius)) : .concentric,
             isUniform: true

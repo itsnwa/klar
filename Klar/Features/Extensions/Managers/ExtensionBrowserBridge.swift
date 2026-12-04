@@ -61,6 +61,46 @@ final class ExtensionBrowserBridge {
         tab.window?.nsWindow
     }
 
+    /// WebKit's window IDs are only exposed to JavaScript. Match the frame
+    /// returned by windows.get(), in WebKit's top-left screen coordinates.
+    /// Reject an ambiguous match instead of opening the panel in another window.
+    func window(matching target: [String: Any], for context: WKWebExtensionContext) -> ExtensionBrowserWindow? {
+        guard let left = target["left"] as? Double, let top = target["top"] as? Double,
+              let width = target["width"] as? Double, let height = target["height"] as? Double else { return nil }
+        let requested = [left, top, width, height]
+        let matches = browserWindows.values.filter {
+            guard $0.nsWindow != nil else { return false }
+            let frame = $0.frame(for: context)
+            let screen = $0.screenFrame(for: context)
+            let originY = screen.isEmpty ? frame.minY : screen.height - frame.maxY
+            let actual = [Double(frame.minX), Double(originY), Double(frame.width), Double(frame.height)]
+            return zip(requested, actual).allSatisfy { abs($0.0 - $0.1) < 1 }
+        }
+        if matches.count == 1 { return matches.first }
+        let isFocused = target["focused"] as? Bool == true
+        let matchingFocus = matches.filter { ($0 === focusedBrowserWindow && NSApp.isActive) == isFocused }
+        return matchingFocus.count == 1 ? matchingFocus.first : nil
+    }
+
+    /// Keeps a hosted page's window object out of the background worker's
+    /// process, where WebKit can crash when extension.getViews reads it.
+    static func configurationForHostedPage(in context: WKWebExtensionContext) -> WKWebViewConfiguration? {
+        let unrelate = NSSelectorFromString("_setRelatedWebView:")
+        guard let original = context.webViewConfiguration, original.responds(to: unrelate),
+              let configuration = original.copy() as? WKWebViewConfiguration else { return nil }
+        configuration.perform(unrelate, with: nil)
+        configuration.setValue(WKWebViewConfiguration().value(forKey: "processPool"), forKey: "processPool")
+        // Chrome's sandboxed pages, served as Chrome does. A controller of
+        // its own: the copy shares the extension's.
+        if let sandboxPages = ExtensionSandboxPages(context: context) {
+            configuration.setURLSchemeHandler(sandboxPages, forURLScheme: ExtensionSandboxPages.scheme)
+            let userContent = WKUserContentController()
+            userContent.addUserScript(sandboxPages.announcement)
+            configuration.userContentController = userContent
+        }
+        return configuration
+    }
+
     /// Starts reporting tabs and windows; called when an extension loads.
     /// Every window counts as open from launch, before SwiftUI has made
     /// its NSWindow: its tabs exist already.
@@ -106,6 +146,17 @@ final class ExtensionBrowserBridge {
             .sink { [weak self, weak window] _ in
                 guard let self, let window else { return }
                 self.syncActiveTab(of: window)
+            }
+            .store(in: &window.cancellables)
+        // A pinned page or an empty window can keep the same active tab
+        // while the space or its browser profile changes.
+        session.spaceSelection.$activeSpaceID
+            .combineLatest(SpaceManager.shared.$spaces)
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak session] _ in
+                guard let session else { return }
+                ExtensionManager.shared.extensionPages.refreshPanel(in: session)
             }
             .store(in: &window.cancellables)
         return window
@@ -219,6 +270,7 @@ final class ExtensionBrowserBridge {
         tab.stopObserving()
         pendingChanges.removeValue(forKey: ObjectIdentifier(tab))
         controller.didCloseTab(tab, windowIsClosing: windowIsClosing)
+        ExtensionManager.shared.extensionPages.tabDidClose(tab.browserTab.id)
     }
 
     private func syncActiveTab(of window: ExtensionBrowserWindow) {
@@ -227,6 +279,7 @@ final class ExtensionBrowserBridge {
         guard id != window.activeTabID else { return }
         let previous = window.activeTabID.flatMap { tabs[$0] }
         window.activeTabID = id
+        ExtensionManager.shared.extensionPages.refreshPanel(in: session)
         guard let current = id.flatMap({ tabs[$0] }) else {
             if let previous { controller.didDeselectTabs([previous]) }
             return
@@ -655,13 +708,9 @@ final class ExtensionPopupWindow: NSObject, WKWebExtensionWindow, NSWindowDelega
         // background's web view, whose pool it would have to share (WebKit
         // raises otherwise). A website gets a web page's configuration.
         let configuration: WKWebViewConfiguration
-        let unrelate = NSSelectorFromString("_setRelatedWebView:")
         if url?.scheme == ExtensionManager.urlScheme,
-           let extensionConfiguration = context.webViewConfiguration,
-           extensionConfiguration.responds(to: unrelate) {
-            configuration = extensionConfiguration.copy() as! WKWebViewConfiguration
-            configuration.perform(unrelate, with: nil)
-            configuration.setValue(WKWebViewConfiguration().value(forKey: "processPool"), forKey: "processPool")
+           let extensionConfiguration = ExtensionBrowserBridge.configurationForHostedPage(in: context) {
+            configuration = extensionConfiguration
         } else {
             configuration = WKWebViewConfiguration()
             WebViewConfiguration.shared.useSharedProcessPool(in: configuration)

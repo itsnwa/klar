@@ -5,7 +5,7 @@ import SwiftUI
 
 extension View {
     /// The window's models, as the environment of each SwiftUI tree in the
-    /// window: the window's own and the two `BrowserWindowLayout` hosts,
+    /// window: the window's own and the `BrowserWindowLayout` hosts,
     /// which don't inherit it. The session is a plain reference, so passing
     /// it on observes none of them.
     func browserEnvironment(_ session: BrowserWindowSession) -> some View {
@@ -80,6 +80,7 @@ final class BrowserWindowLayoutView: NSView, CAAnimationDelegate {
     private var leadingInset: SpringValue
     private var displayLink: CADisplayLink?
     private var slidesInFlight = 0
+    private var extensionPanelHost: NSHostingView<AnyView>?
 
     init(session: BrowserWindowSession) {
         self.session = session
@@ -231,6 +232,56 @@ final class BrowserWindowLayoutView: NSView, CAAnimationDelegate {
 
     // MARK: - Layout
 
+    func showExtensionPanel(_ page: NSView, title: String, onClose: @escaping @MainActor () -> Void) {
+        extensionPanelHost?.removeFromSuperview()
+        let panel = NSVisualEffectView()
+        panel.material = .sidebar
+        panel.blendingMode = .withinWindow
+        panel.state = .followsWindowActiveState
+
+        let label = NSTextField(labelWithString: title)
+        label.font = .systemFont(ofSize: NSFont.smallSystemFontSize, weight: .semibold)
+        label.lineBreakMode = .byTruncatingTail
+        let close = ExtensionPanelCloseButton(onClose: onClose)
+        let divider = NSBox()
+        divider.boxType = .separator
+        for view in [label, close, divider, page] {
+            panel.addSubview(view)
+            view.translatesAutoresizingMaskIntoConstraints = false
+        }
+        NSLayoutConstraint.activate([
+            label.leadingAnchor.constraint(equalTo: panel.leadingAnchor, constant: 12),
+            label.centerYAnchor.constraint(equalTo: close.centerYAnchor),
+            label.trailingAnchor.constraint(lessThanOrEqualTo: close.leadingAnchor, constant: -8),
+            close.topAnchor.constraint(equalTo: panel.topAnchor, constant: 10),
+            close.trailingAnchor.constraint(equalTo: panel.trailingAnchor, constant: -10),
+            close.widthAnchor.constraint(equalToConstant: 22),
+            close.heightAnchor.constraint(equalToConstant: 22),
+            divider.topAnchor.constraint(equalTo: close.bottomAnchor, constant: 6),
+            divider.leadingAnchor.constraint(equalTo: panel.leadingAnchor),
+            divider.trailingAnchor.constraint(equalTo: panel.trailingAnchor),
+            page.topAnchor.constraint(equalTo: divider.bottomAnchor),
+            page.leadingAnchor.constraint(equalTo: panel.leadingAnchor),
+            page.trailingAnchor.constraint(equalTo: panel.trailingAnchor),
+            page.bottomAnchor.constraint(equalTo: panel.bottomAnchor)
+        ])
+        let panelHost = Self.host(
+            ExtensionPanelContent(panel: panel)
+                .modifier(ContentAreaShape(pageColor: .clear, windowState: windowState)),
+            session: session
+        )
+        addSubview(panelHost, positioned: .below, relativeTo: sidebarHost)
+        extensionPanelHost = panelHost
+        layoutHosts(at: CACurrentMediaTime())
+    }
+
+    func hideExtensionPanel() {
+        guard let extensionPanelHost else { return }
+        extensionPanelHost.removeFromSuperview()
+        self.extensionPanelHost = nil
+        layoutHosts(at: CACurrentMediaTime())
+    }
+
     override func resizeSubviews(withOldSize oldSize: NSSize) {
         layoutHosts(at: CACurrentMediaTime())
     }
@@ -255,7 +306,14 @@ final class BrowserWindowLayoutView: NSView, CAAnimationDelegate {
         // fills the width in whole CSS pixels, a white line flickering at the
         // page's edge as the spring settles.
         let leading = (progress * width + (1 - progress) * inset).rounded()
-        let contentFrame = NSRect(x: leading, y: 0, width: max(bounds.width - leading, 0), height: bounds.height)
+        let availableWidth = max(bounds.width - leading, 0)
+        let panelWidth = extensionPanelHost == nil ? 0 : min(380, floor(availableWidth * 0.45))
+        let contentFrame = NSRect(x: leading, y: 0, width: availableWidth - panelWidth, height: bounds.height)
+        if let extensionPanelHost {
+            // The page's trailing inset is the gap between the two surfaces.
+            let panelFrame = NSRect(x: contentFrame.maxX, y: 0, width: panelWidth, height: bounds.height)
+            if extensionPanelHost.frame != panelFrame { extensionPanelHost.frame = panelFrame }
+        }
         if contentHost.frame != contentFrame {
             contentHost.frame = contentFrame
         }
@@ -380,6 +438,36 @@ final class BrowserWindowLayoutView: NSView, CAAnimationDelegate {
     isolated deinit {
         fullScreenObservers.forEach { NotificationCenter.default.removeObserver($0) }
     }
+}
+
+private struct ExtensionPanelContent: NSViewRepresentable {
+    let panel: NSVisualEffectView
+
+    func makeNSView(context: Context) -> NSVisualEffectView { panel }
+
+    func updateNSView(_ view: NSVisualEffectView, context: Context) {}
+}
+
+private final class ExtensionPanelCloseButton: NSButton {
+    private let onClose: @MainActor () -> Void
+
+    init(onClose: @escaping @MainActor () -> Void) {
+        self.onClose = onClose
+        super.init(frame: .zero)
+        image = NSImage(systemSymbolName: "xmark", accessibilityDescription: "Close Extension Panel")
+        imagePosition = .imageOnly
+        isBordered = false
+        contentTintColor = .secondaryLabelColor
+        toolTip = "Close Extension Panel"
+        target = self
+        action = #selector(closePanel)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    @objc private func closePanel() { onClose() }
 }
 
 /// What the page's shape follows of the window: its corners, which the

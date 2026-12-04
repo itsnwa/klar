@@ -195,6 +195,49 @@ extension ExtensionManager: WKWebExtensionControllerDelegate {
         guard let applicationIdentifier else {
             return replyHandler(nil, ExtensionNativeMessaging.Error.invalidHostName)
         }
+        if applicationIdentifier.hasPrefix(ExtensionLibraryCompatibility.eventsHostPrefix) {
+            return replyHandler(nil, DelegateError.unavailable("Use an extension port for Klar's events."))
+        }
+        if applicationIdentifier == ExtensionPageCompatibility.host {
+            let request = message as? [String: Any]
+            let api = request?["api"] as? String ?? ""
+            let options = request?["options"] as? [String: Any] ?? [:]
+            if api == ExtensionDownloadCompatibility.permission {
+                guard allowsKlarAPI(api, in: extensionContext), let method = request?["method"] as? String else {
+                    return replyHandler(nil, DelegateError.unavailable("This extension doesn't have access to Klar's downloads API."))
+                }
+                Task {
+                    do {
+                        replyHandler(try await extensionDownloads.receive(method, options: options, context: extensionContext), nil)
+                    } catch {
+                        replyHandler(nil, error)
+                    }
+                }
+                return
+            }
+            if ExtensionLibraryCompatibility.permissions.contains(api) {
+                guard allowsKlarAPI(api, in: extensionContext), let method = request?["method"] as? String else {
+                    return replyHandler(nil, DelegateError.unavailable("This extension doesn't have access to Klar's \(api) API."))
+                }
+                Task {
+                    do {
+                        let response = try await extensionLibrary.receive(api, method: method, options: options,
+                                                                          context: extensionContext, bridge: bridge)
+                        replyHandler(response, nil)
+                    } catch {
+                        replyHandler(nil, error)
+                    }
+                }
+                return
+            }
+            extensionPages.receive(message, from: extensionContext, bridge: bridge, savePanelBehavior: {
+                saveSidePanelBehavior($0, for: extensionContext.uniqueIdentifier)
+            }, reply: replyHandler)
+            return
+        }
+        guard allowsExternalNativeMessaging(in: extensionContext) else {
+            return replyHandler(nil, DelegateError.unavailable("The extension was not granted native messaging."))
+        }
         nativeMessaging.sendMessage(
             message,
             toHost: applicationIdentifier,
@@ -207,7 +250,44 @@ extension ExtensionManager: WKWebExtensionControllerDelegate {
                                 connectUsing port: WKWebExtension.MessagePort,
                                 for extensionContext: WKWebExtensionContext,
                                 completionHandler: @escaping ((any Error)?) -> Void) {
+        if let host = port.applicationIdentifier, host.hasPrefix(ExtensionLibraryCompatibility.eventsHostPrefix) {
+            let api = String(host.dropFirst(ExtensionLibraryCompatibility.eventsHostPrefix.count))
+            let unavailable = DelegateError.unavailable("This extension doesn't have access to Klar's \(api) events.")
+            switch api {
+            case "sidePanel":
+                guard extensionPages.connectPanelEvents(port, for: extensionContext) else { return completionHandler(unavailable) }
+            case ExtensionDownloadCompatibility.permission:
+                guard allowsKlarAPI(api, in: extensionContext) else { return completionHandler(unavailable) }
+                extensionDownloads.connect(port, owner: extensionContext.uniqueIdentifier)
+            case "history", "sessions", "tabGroups", "bookmarks":
+                guard allowsKlarAPI(api, in: extensionContext) else { return completionHandler(unavailable) }
+                extensionLibrary.connect(port, api: api, owner: extensionContext.uniqueIdentifier)
+            default:
+                return completionHandler(unavailable)
+            }
+            return completionHandler(nil)
+        }
+        if port.applicationIdentifier == ExtensionPageCompatibility.host {
+            return completionHandler(DelegateError.unavailable("Use Klar's events host for an API's events."))
+        }
+        guard allowsExternalNativeMessaging(in: extensionContext) else {
+            return completionHandler(DelegateError.unavailable("The extension was not granted native messaging to this host."))
+        }
         nativeMessaging.connect(port, extensionID: extensionContext.uniqueIdentifier, completionHandler: completionHandler)
+    }
+
+    /// A store extension that lists the API's permission in its manifest,
+    /// and can reach Klar on the native messaging channel
+    private func allowsKlarAPI(_ api: String, in context: WKWebExtensionContext) -> Bool {
+        guard let record = record(for: context.uniqueIdentifier), record.source == .webStore, record.isEnabled else { return false }
+        let required = ExtensionPermissionPrompt.manifestPermissions(of: context.webExtension)
+        return required.contains(api) && context.hasPermission(.nativeMessaging)
+    }
+
+    private func allowsExternalNativeMessaging(in context: WKWebExtensionContext) -> Bool {
+        guard let record = record(for: context.uniqueIdentifier),
+              !ExtensionPageCompatibility.usesPrivateTransport(context.webExtension, source: record.source) else { return false }
+        return context.hasPermission(.nativeMessaging)
     }
 }
 

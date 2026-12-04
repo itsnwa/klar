@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 import Foundation
 import AppKit
@@ -712,7 +713,8 @@ class TabManager: ObservableObject {
     // MARK: - Undo Close Tab
 
     /// What a tab closed by hand left, for Undo Close Tab to open again
-    private struct ClosedTab {
+    fileprivate struct ClosedTab {
+        let id = UUID()
         let url: String
         let title: String
         let isPrivate: Bool
@@ -788,6 +790,7 @@ class TabManager: ObservableObject {
             return
         }
         closeTab(tab)
+        RecentlyClosedTabs.shared.add([closed], from: self)
         undoManager?.registerUndo(withTarget: self) { tabManager in
             tabManager.reopen([closed], selecting: 0)
         }
@@ -821,6 +824,7 @@ class TabManager: ObservableObject {
             closeTab(tab)
         }
         guard !closedTabs.isEmpty else { return }
+        RecentlyClosedTabs.shared.add(closedTabs.map(\.closed), from: self)
         let undoManager = windowUndoManager
         let shownIndex = closedTabs.firstIndex { $0.id == shownID }
         undoManager?.registerUndo(withTarget: self) { tabManager in
@@ -853,8 +857,15 @@ class TabManager: ObservableObject {
     /// Opens closed tabs again in new tabs, where they were, in the order
     /// of their indices, and selects the one at `selectedIndex`, if any.
     /// Their web views pick up where the closed ones left off, as a
-    /// suspended tab's does. Closing them again is the redo.
-    private func reopen(_ closedTabs: [ClosedTab], selecting selectedIndex: Int?) {
+    /// suspended tab's does. Closing them again is the redo. Undo leaves
+    /// out a tab an extension already opened again (sessions.restore).
+    fileprivate func reopen(_ closedTabs: [ClosedTab], selecting selectedIndex: Int?, byUndo: Bool = true) {
+        let recentlyClosed = RecentlyClosedTabs.shared
+        let selectedID = selectedIndex.flatMap { closedTabs.indices.contains($0) ? closedTabs[$0].id : nil }
+        let closedTabs = byUndo ? closedTabs.filter { !recentlyClosed.wasRestored($0.id) } : closedTabs
+        let selectedIndex = selectedID.flatMap { id in closedTabs.firstIndex { $0.id == id } }
+        guard !closedTabs.isEmpty else { return }
+        recentlyClosed.remove(Set(closedTabs.map(\.id)))
         var reopened: [BrowserTab] = []
         for closed in closedTabs {
             let tab = BrowserTab(url: closed.url, title: closed.title, isPrivate: closed.isPrivate)
@@ -2490,3 +2501,69 @@ class TabManager: ObservableObject {
     }
 
 } 
+
+
+// MARK: - Recently closed tabs
+
+/// Tabs closed by hand that Undo Close Tab can open again, in every window,
+/// newest first: an extension's sessions API. Private tabs are left out.
+/// For this launch only, as Undo Close Tab is.
+@MainActor
+final class RecentlyClosedTabs {
+    static let shared = RecentlyClosedTabs()
+    /// Chrome's sessions.MAX_SESSION_RESULTS
+    static let limit = 25
+
+    struct Entry {
+        /// Its session ID for extensions, unique this launch
+        let id: Int
+        let closedAt: Date
+        fileprivate let tab: TabManager.ClosedTab
+        weak var tabManager: TabManager?
+
+        var url: String { tab.url }
+        var title: String { tab.title }
+        var index: Int { tab.index }
+    }
+
+    private(set) var entries: [Entry] = []
+    /// Sent as a tab joins or leaves the list
+    let didChange = PassthroughSubject<Void, Never>()
+    private var nextID = 1
+    /// Opened again by an extension: Undo Close Tab leaves them out
+    private var restoredIDs: Set<UUID> = []
+
+    fileprivate func add(_ tabs: [TabManager.ClosedTab], from tabManager: TabManager) {
+        let added = tabs.filter { !$0.isPrivate }.map { tab in
+            defer { nextID += 1 }
+            return Entry(id: nextID, closedAt: Date(), tab: tab, tabManager: tabManager)
+        }
+        guard !added.isEmpty else { return }
+        entries.insert(contentsOf: added.reversed(), at: 0)
+        if entries.count > Self.limit {
+            entries.removeLast(entries.count - Self.limit)
+        }
+        didChange.send()
+    }
+
+    /// Opened again by Undo Close Tab
+    fileprivate func remove(_ closedTabIDs: Set<UUID>) {
+        let count = entries.count
+        entries.removeAll { closedTabIDs.contains($0.tab.id) }
+        if entries.count != count { didChange.send() }
+    }
+
+    fileprivate func wasRestored(_ closedTabID: UUID) -> Bool {
+        restoredIDs.contains(closedTabID)
+    }
+
+    /// Opens a recently closed tab again (the newest with nil), in its
+    /// window or, with that closed, the one in front, and selects it.
+    func restore(_ id: Int?) -> Entry? {
+        guard let entry = id.map({ id in entries.first { $0.id == id } }) ?? entries.first else { return nil }
+        let tabManager = entry.tabManager ?? BrowserWindowSession.current.tabManager
+        tabManager.reopen([entry.tab], selecting: 0, byUndo: false)
+        restoredIDs.insert(entry.tab.id)
+        return entry
+    }
+}

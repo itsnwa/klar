@@ -44,9 +44,9 @@ class DownloadManager: NSObject, ObservableObject {
     private static let progressUpdateInterval: TimeInterval = 0.25
     private var lastProgressUpdate: [UUID: TimeInterval] = [:]
 
-    /// Web views that only exist to resume a download whose tab has gone
-    /// away (resuming needs some web view); kept until that download ends.
-    private var resumeHostWebViews: [UUID: WKWebView] = [:]
+    /// Web views needed for extension requests and for resuming downloads
+    /// whose tab has gone away. Retained until the download stops.
+    private var downloadHostWebViews: [UUID: WKWebView] = [:]
 
     private var terminationObserver: NSObjectProtocol?
 
@@ -94,7 +94,7 @@ class DownloadManager: NSObject, ObservableObject {
         }
     }
 
-    private var downloadDirectory: URL {
+    var downloadDirectory: URL {
         let settingsPath = TOMLSettingsManager.shared.downloadLocation
         let downloadURL = URL(fileURLWithPath: settingsPath)
 
@@ -148,6 +148,35 @@ class DownloadManager: NSObject, ObservableObject {
         }
     }
 
+    /// A download an extension started, in a data store of its own that
+    /// keeps nothing (no site's cookies go with it): to `destination` (a file
+    /// picked in a save panel), else `filename` (a name or a path below the
+    /// download folder), else the name the server suggests.
+    func startExtensionDownload(_ request: URLRequest, filename: String?, overwrites: Bool,
+                                destination: URL?, owner: String) -> DownloadItem {
+        let url = request.url ?? URL(string: "about:blank")!
+        let extensionRequest = DownloadItem.ExtensionRequest(owner: owner, filename: filename, overwrites: overwrites)
+        let item = DownloadItem(url: url, filename: filename.map { ($0 as NSString).lastPathComponent },
+                                extensionRequest: extensionRequest)
+        let configuration = WKWebViewConfiguration()
+        let store = WKWebsiteDataStore.nonPersistent()
+        configuration.websiteDataStore = store
+        let webView = WKWebView(frame: .zero, configuration: configuration)
+        downloadHostWebViews[item.id] = webView
+        item.websiteDataStore = store
+        downloads.insert(item, at: 0)
+        triggerDownloadAnimation(for: item)
+        webView.startDownload(using: request) { [weak self] download in
+            guard let self, item.state == .downloading else {
+                download.cancel(nil)
+                return
+            }
+            item.wkDownload = download
+            self.setupWKDownload(download, fromTabId: nil, destination: destination)
+        }
+        return item
+    }
+
     /// Mirrors the WKDownload's progress into the item (and Finder), a few
     /// times a second at most.
     private func observeProgress(of download: WKDownload, for downloadItem: DownloadItem) {
@@ -173,7 +202,7 @@ class DownloadManager: NSObject, ObservableObject {
     private func stopTracking(_ downloadItem: DownloadItem) {
         wkProgressObservations.removeValue(forKey: downloadItem.id)
         lastProgressUpdate.removeValue(forKey: downloadItem.id)
-        resumeHostWebViews.removeValue(forKey: downloadItem.id)
+        downloadHostWebViews.removeValue(forKey: downloadItem.id)
         releaseDestination(downloadItem.destinationURL)
     }
 
@@ -252,8 +281,9 @@ class DownloadManager: NSObject, ObservableObject {
     /// A file WebKit hands over whole: the PDF viewer's download button.
     /// Its item shows at once, in the download folder and the list; the
     /// file is written off the main thread.
-    func saveData(_ data: Data, filename: String, mimeType: String, from url: URL?) {
+    func saveData(_ data: Data, filename: String, mimeType: String, from url: URL?, isPrivate: Bool) {
         let downloadItem = DownloadItem(url: url ?? URL(string: "about:blank")!, filename: filename)
+        downloadItem.isPrivate = isPrivate
 
         // Update system icon based on MIME type and filename
         if !filename.isEmpty {
@@ -340,7 +370,7 @@ class DownloadManager: NSObject, ObservableObject {
                 configuration.websiteDataStore = websiteDataStore
             }
             webView = WKWebView(frame: .zero, configuration: configuration)
-            resumeHostWebViews[downloadItem.id] = webView
+            downloadHostWebViews[downloadItem.id] = webView
         }
 
         downloadItem.resumeData = nil
@@ -449,8 +479,10 @@ class DownloadManager: NSObject, ObservableObject {
                 || reservedDestinations.contains(url.path)
         }
 
+        // Its own folder: the download folder, or one below it
+        let directory = originalURL.deletingLastPathComponent()
         var counter = 1
-        var finalURL = downloadDirectory.appendingPathComponent(originalName)
+        var finalURL = directory.appendingPathComponent(originalName)
 
         while isTaken(finalURL) {
             let newName: String
@@ -459,7 +491,7 @@ class DownloadManager: NSObject, ObservableObject {
             } else {
                 newName = "\(nameWithoutExtension) \(counter).\(fileExtension)"
             }
-            finalURL = downloadDirectory.appendingPathComponent(newName)
+            finalURL = directory.appendingPathComponent(newName)
             counter += 1
         }
 
@@ -567,13 +599,21 @@ extension DownloadManager: WKDownloadDelegate {
     }
 
     func download(_ download: WKDownload, decideDestinationUsing response: URLResponse, suggestedFilename: String) async -> URL? {
+        let extensionItem = downloads.first { $0.extensionRequest != nil && $0.wkDownload === download }
+        if let extensionItem, extensionItem.state != .downloading { return nil }
         let chosenDestination = chosenDestinations.removeValue(forKey: ObjectIdentifier(download))
+        let request = extensionItem?.extensionRequest
         let finalURL: URL
         if let chosenDestination {
             finalURL = chosenDestination
         } else {
-            let filename = suggestedFilename.isEmpty ? "download" : suggestedFilename
-            finalURL = getUniqueFilename(for: downloadDirectory.appendingPathComponent(filename))
+            let suggested = suggestedFilename.isEmpty ? "download" : suggestedFilename
+            var path = request?.filename ?? suggested
+            // An extension's path names a folder: the file keeps the server's name
+            if path.hasSuffix("/") { path += suggested }
+            let wanted = downloadDirectory.appendingPathComponent(path)
+            try? FileManager.default.createDirectory(at: wanted.deletingLastPathComponent(), withIntermediateDirectories: true)
+            finalURL = request?.overwrites == true ? wanted : getUniqueFilename(for: wanted)
         }
         let filename = finalURL.lastPathComponent
         let partialURL = finalURL.appendingPathExtension("kldownload")
@@ -587,19 +627,27 @@ extension DownloadManager: WKDownloadDelegate {
         let identifiesVersion = httpResponse?.value(forHTTPHeaderField: "ETag") != nil
             || httpResponse?.value(forHTTPHeaderField: "Last-Modified") != nil
 
-        let downloadItem = DownloadItem(url: url, filename: filename)
+        let downloadItem = extensionItem ?? DownloadItem(url: url, filename: filename)
+        downloadItem.filename = filename
+        downloadItem.responseMIMEType = response.mimeType ?? ""
+        downloadItem.responseURL = response.url
         downloadItem.destinationURL = finalURL
         downloadItem.partialURL = partialURL
         downloadItem.wkDownload = download
         downloadItem.websiteDataStore = download.webView?.configuration.websiteDataStore
-        downloadItem.replacesExistingFile = chosenDestination != nil
+        downloadItem.replacesExistingFile = chosenDestination != nil || request?.overwrites == true
+        if extensionItem == nil {
+            downloadItem.isPrivate = download.webView?.isPrivateBrowsing ?? false
+        }
         downloadItem.canPause = acceptsRanges && identifiesVersion
         downloadItem.systemIcon = self.getSystemIcon(for: filename)
 
         self.observeProgress(of: download, for: downloadItem)
 
-        self.downloads.insert(downloadItem, at: 0)
-        self.triggerDownloadAnimation(for: downloadItem)
+        if extensionItem == nil {
+            self.downloads.insert(downloadItem, at: 0)
+            self.triggerDownloadAnimation(for: downloadItem)
+        }
 
         // Close tab if it was created specifically for this download
         if let tabId = self.wkDownloadTabIds.removeValue(forKey: ObjectIdentifier(download)) {

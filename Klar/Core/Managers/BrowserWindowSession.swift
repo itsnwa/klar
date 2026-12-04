@@ -515,6 +515,7 @@ final class BrowserWindowSession {
     /// and its pinned sites go to the window in front
     /// (`TabManager.closeAllTabsForWindowClose`).
     private func windowWillClose() {
+        ExtensionManager.shared.extensionPages.windowDidClose(self)
         window = nil
         windowObservers.forEach { NotificationCenter.default.removeObserver($0) }
         windowObservers = []

@@ -52,6 +52,9 @@ final class ExtensionManager: NSObject, ObservableObject {
     let controller: WKWebExtensionController
     private(set) lazy var bridge = ExtensionBrowserBridge(controller: controller)
     let nativeMessaging = ExtensionNativeMessaging()
+    let extensionPages = ExtensionPageCompatibility()
+    let extensionDownloads = ExtensionDownloadCompatibility()
+    let extensionLibrary = ExtensionLibraryCompatibility()
 
     /// Installed extensions, by name.
     @Published private(set) var items: [Item] = []
@@ -185,6 +188,9 @@ final class ExtensionManager: NSObject, ObservableObject {
         context.isInspectable = Self.isInspectable(record)
 
         context.grantedPermissions = Self.permissions(from: record.grantedPermissions)
+        if ExtensionPageCompatibility.usesPrivateTransport(webExtension, source: record.source) {
+            context.grantedPermissions[.nativeMessaging] = .distantFuture
+        }
         context.deniedPermissions = Self.permissions(from: record.deniedPermissions)
         context.grantedPermissionMatchPatterns = Self.matchPatterns(from: record.grantedMatchPatterns)
         context.deniedPermissionMatchPatterns = Self.matchPatterns(from: record.deniedMatchPatterns)
@@ -192,13 +198,22 @@ final class ExtensionManager: NSObject, ObservableObject {
 
         // Tabs and windows must be known before the context asks for them.
         bridge.activate()
-        try controller.load(context)
+        extensionPages.start(context, record: record)
+        do {
+            try controller.load(context)
+        } catch {
+            extensionPages.stop(record.id)
+            throw error
+        }
         contexts[record.id] = context
         logInfo(.extensions, "Started \(webExtension.displayName ?? record.id) \(webExtension.version ?? "")")
     }
 
     private func stopContext(for id: String) {
         guard let context = contexts.removeValue(forKey: id) else { return }
+        extensionPages.stop(id)
+        extensionDownloads.stop(owner: id)
+        extensionLibrary.stop(owner: id)
         nativeMessaging.disconnect(extensionID: id)
         context.action(for: nil)?.closePopup()
         do {
@@ -531,7 +546,24 @@ final class ExtensionManager: NSObject, ObservableObject {
     /// popup (anchored by presentActionPopup) or fires action.onClicked.
     func performAction(for id: String) {
         guard let context = contexts[id] else { return }
+        let session = BrowserWindowSession.current
+        if extensionPages.performAction(for: id, in: session) {
+            if let tab = bridge.activeTab { context.userGesturePerformed(in: tab) }
+            return
+        }
         context.performAction(for: bridge.activeTab)
+    }
+
+    func openSidePanel(for id: String) {
+        guard let context = contexts[id] else { return }
+        let session = BrowserWindowSession.current
+        if let tab = bridge.activeTab { context.userGesturePerformed(in: tab) }
+        try? extensionPages.openPanel(for: id, in: session, tabID: session.tabManager.activeTabId)
+    }
+
+    func saveSidePanelBehavior(_ enabled: Bool, for id: String) {
+        guard record(for: id)?.sidePanelOpensOnAction != enabled else { return }
+        updateRecord(id) { $0.sidePanelOpensOnAction = enabled }
     }
 
     func openOptionsPage(for id: String) {
@@ -626,6 +658,10 @@ final class ExtensionManager: NSObject, ObservableObject {
         updateRecord(id) { record in
             record.grantedPermissions = Self.storable(context.grantedPermissions)
             record.deniedPermissions = Self.storable(context.deniedPermissions)
+            if ExtensionPageCompatibility.usesPrivateTransport(context.webExtension, source: record.source) {
+                record.grantedPermissions.removeValue(forKey: "nativeMessaging")
+                record.deniedPermissions.removeValue(forKey: "nativeMessaging")
+            }
             record.grantedMatchPatterns = Self.storable(context.grantedPermissionMatchPatterns)
             record.deniedMatchPatterns = Self.storable(context.deniedPermissionMatchPatterns)
             record.hasRequestedOptionalAccessToAllHosts = context.hasRequestedOptionalAccessToAllHosts

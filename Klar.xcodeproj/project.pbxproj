@@ -80,6 +80,12 @@
 		87855BC0BA78A28F53E4597A /* BrowserWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10D372158C4D34856547D92B /* BrowserWindow.swift */; };
 		8F7B611BFD05C2DF6BAA8B5E /* SidebarDownloadRowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE2D29F14038F8B10C10986C /* SidebarDownloadRowView.swift */; };
 		90E9DC10F898E861BA44C4DD /* ExtensionBrowserBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = F9CAF2E31C8F3B8FB3483D84 /* ExtensionBrowserBridge.swift */; };
+		02974BE7A82BD78A1991BC01 /* ExtensionPageCompatibility.swift in Sources */ = {isa = PBXBuildFile; fileRef = 60A73705D1049D30CDAF4EB5 /* ExtensionPageCompatibility.swift */; };
+		F825AD9034B1F89D2238F2BA /* ExtensionDownloadCompatibility.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6EF5A1341E61C4A3B13A9889 /* ExtensionDownloadCompatibility.swift */; };
+		40A7042EB672D9569FB43E75 /* ExtensionSandboxPages.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC8EED7ED23B0BA6B712C571 /* ExtensionSandboxPages.swift */; };
+		397972F925E74D6152B62BE3 /* ExtensionBookmarkCompatibility.swift in Sources */ = {isa = PBXBuildFile; fileRef = 45312063BB2EBD8C7685DA80 /* ExtensionBookmarkCompatibility.swift */; };
+		E703925C44A51B1B4E78AAB5 /* ExtensionTabGroupCompatibility.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D01DD987DCEED5D18AAFD00 /* ExtensionTabGroupCompatibility.swift */; };
+		CC8CB8844F12B4E2716CDF47 /* ExtensionLibraryCompatibility.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5B4980F86308B7F300A451B2 /* ExtensionLibraryCompatibility.swift */; };
 		90EE4E30BD8CE2EFB8223D97 /* MicrosoftEntraSSO.swift in Sources */ = {isa = PBXBuildFile; fileRef = 66BF53227B4CDD586E420CF8 /* MicrosoftEntraSSO.swift */; };
 		9784FD9E59A0E00CA95DAB12 /* SidebarTabRowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 758879033256703BD727C9B9 /* SidebarTabRowView.swift */; };
 		97A6511E78CD51A638D07DAF /* ContactCardProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = BEBA5917DEC7EA2BA6714E9F /* ContactCardProvider.swift */; };
@@ -498,6 +504,12 @@
 		F90781CBEE4D3A3C6F2EB9F5 /* CRXFile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CRXFile.swift; sourceTree = "<group>"; };
 		F979D482C71320B4C28E3A04 /* SavedPasswordsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SavedPasswordsView.swift; sourceTree = "<group>"; };
 		F9CAF2E31C8F3B8FB3483D84 /* ExtensionBrowserBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExtensionBrowserBridge.swift; sourceTree = "<group>"; };
+		60A73705D1049D30CDAF4EB5 /* ExtensionPageCompatibility.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExtensionPageCompatibility.swift; sourceTree = "<group>"; };
+		6EF5A1341E61C4A3B13A9889 /* ExtensionDownloadCompatibility.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExtensionDownloadCompatibility.swift; sourceTree = "<group>"; };
+		CC8EED7ED23B0BA6B712C571 /* ExtensionSandboxPages.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExtensionSandboxPages.swift; sourceTree = "<group>"; };
+		45312063BB2EBD8C7685DA80 /* ExtensionBookmarkCompatibility.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExtensionBookmarkCompatibility.swift; sourceTree = "<group>"; };
+		4D01DD987DCEED5D18AAFD00 /* ExtensionTabGroupCompatibility.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExtensionTabGroupCompatibility.swift; sourceTree = "<group>"; };
+		5B4980F86308B7F300A451B2 /* ExtensionLibraryCompatibility.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExtensionLibraryCompatibility.swift; sourceTree = "<group>"; };
 		FC0D35452974D473BD065743 /* Icomoji.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Icomoji.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -520,6 +532,12 @@
 				C702954B6BD56DD7777AFCAF /* ExtensionManager+Delegate.swift */,
 				3F6882B26B15C7E08C2D5D7E /* ExtensionManager+CloudSync.swift */,
 				F9CAF2E31C8F3B8FB3483D84 /* ExtensionBrowserBridge.swift */,
+				60A73705D1049D30CDAF4EB5 /* ExtensionPageCompatibility.swift */,
+				6EF5A1341E61C4A3B13A9889 /* ExtensionDownloadCompatibility.swift */,
+				CC8EED7ED23B0BA6B712C571 /* ExtensionSandboxPages.swift */,
+				45312063BB2EBD8C7685DA80 /* ExtensionBookmarkCompatibility.swift */,
+				4D01DD987DCEED5D18AAFD00 /* ExtensionTabGroupCompatibility.swift */,
+				5B4980F86308B7F300A451B2 /* ExtensionLibraryCompatibility.swift */,
 				5FC7E4320D5EAD5DC66143C0 /* ExtensionInstaller.swift */,
 				013D5F893089C5DD5F955EBF /* ExtensionNativeMessaging.swift */,
 				7C47851EA33412C49488FB3F /* ExtensionCompatibility.swift */,
@@ -1600,6 +1618,12 @@
 				27A257792689C4F4FC2DFFA3 /* ExtensionManager+Delegate.swift in Sources */,
 				701EADD42A879323FDCEBC6E /* ExtensionManager+CloudSync.swift in Sources */,
 				90E9DC10F898E861BA44C4DD /* ExtensionBrowserBridge.swift in Sources */,
+				02974BE7A82BD78A1991BC01 /* ExtensionPageCompatibility.swift in Sources */,
+				F825AD9034B1F89D2238F2BA /* ExtensionDownloadCompatibility.swift in Sources */,
+				40A7042EB672D9569FB43E75 /* ExtensionSandboxPages.swift in Sources */,
+				397972F925E74D6152B62BE3 /* ExtensionBookmarkCompatibility.swift in Sources */,
+				E703925C44A51B1B4E78AAB5 /* ExtensionTabGroupCompatibility.swift in Sources */,
+				CC8CB8844F12B4E2716CDF47 /* ExtensionLibraryCompatibility.swift in Sources */,
 				D33FCDBD899A5D97D1E970AE /* ExtensionInstaller.swift in Sources */,
 				12D3D4D2D5085AC324954697 /* ExtensionNativeMessaging.swift in Sources */,
 				FEA01A1C536DB54E0B54440D /* ExtensionCompatibility.swift in Sources */,

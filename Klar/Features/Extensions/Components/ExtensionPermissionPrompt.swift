@@ -9,7 +9,7 @@ enum ExtensionPermissionPrompt {
     /// Chrome's warning for each permission that has one; the rest (storage,
     /// alarms, contextMenus, scripting, activeTab, …) don't warrant a line.
     private static let permissionWarnings: [String: String] = [
-        "bookmarks": "Read and change your bookmarks",
+        "bookmarks": "Read and change your saved tabs and pinned sites",
         "clipboardRead": "Read data you copy and paste",
         "clipboardWrite": "Modify data you copy and paste",
         "contentSettings": "Change your settings that control websites' access to features such as cookies, JavaScript, location, microphone and camera",
@@ -70,6 +70,7 @@ enum ExtensionPermissionPrompt {
         var supported = Set(webExtension.requestedPermissions.map(\.rawValue))
         if source == .webStore {
             supported.formUnion(ExtensionCompatibility.standInPermissions)
+            supported.formUnion(ExtensionPageCompatibility.supportedPermissions(for: webExtension))
         }
         return manifestPermissions(of: webExtension).subtracting(supported).sorted()
     }
