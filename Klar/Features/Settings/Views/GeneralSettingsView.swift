@@ -1,7 +1,12 @@
 import SwiftUI
 
 struct GeneralSettingsView: View {
+    private static let prefer60FPSFeature = WebKitFeatureRegistry.allFeatures.first {
+        $0.key == "PreferPageRenderingUpdatesNear60FPSEnabled"
+    }
+
     @StateObject private var settingsManager = TOMLSettingsManager.shared
+    @ObservedObject private var featureFlags = FeatureFlagsManager.shared
     @ObservedObject private var updater = AppUpdater.shared
     @State private var browsers: [DefaultBrowser.Browser] = []
     /// The bundle identifier of the default browser
@@ -76,6 +81,18 @@ struct GeneralSettingsView: View {
                         Button("Change…") {
                             settingsManager.selectDownloadLocation()
                         }
+                    }
+                }
+            }
+
+            if let feature = Self.prefer60FPSFeature {
+                Section("Performance") {
+                    Toggle(isOn: Binding(
+                        get: { !featureFlags.effectiveValue(for: feature) },
+                        set: { featureFlags.setEffectiveValue(!$0, for: feature) }
+                    )) {
+                        Text("High refresh rate for web pages")
+                        Text("Allow smoother animations on high-refresh-rate displays. Restart Klar to apply this to all tabs.")
                     }
                 }
             }

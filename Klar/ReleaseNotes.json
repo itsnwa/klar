@@ -9,6 +9,7 @@
       }
     ],
     "improvements": [
+      "Turn on High refresh rate for web pages in Settings › General for smoother animations on displays that support it.",
       "Turn on Show link addresses on hover in Settings › Links to see where a link goes before clicking it.",
       "Sites that offer Apple Pay in any browser offer it in Klar too: you pay by scanning a code with your iPhone."
     ],

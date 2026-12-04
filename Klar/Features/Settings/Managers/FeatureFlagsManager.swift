@@ -44,6 +44,10 @@ final class FeatureFlagsManager: ObservableObject {
         overrides[feature.key] ?? feature.defaultValue
     }
 
+    func setEffectiveValue(_ enabled: Bool, for feature: WebKitFeature) {
+        setOverride(feature.key, enabled: enabled == feature.defaultValue ? nil : enabled)
+    }
+
     // Keys present in the override dict that don't match any known WebKit
     // feature — surfaces stale TOML entries (renamed/removed flags) so the
     // UI can offer to clean them up.

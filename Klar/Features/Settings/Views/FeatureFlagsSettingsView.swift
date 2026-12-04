@@ -132,13 +132,7 @@ private struct FeatureFlagRow: View {
     private var binding: Binding<Bool> {
         Binding(
             get: { manager.effectiveValue(for: feature) },
-            set: { newValue in
-                if newValue == feature.defaultValue {
-                    manager.setOverride(feature.key, enabled: nil)
-                } else {
-                    manager.setOverride(feature.key, enabled: newValue)
-                }
-            }
+            set: { manager.setEffectiveValue($0, for: feature) }
         )
     }
 
