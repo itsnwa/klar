@@ -1,6 +1,6 @@
 [
   {
-    "version": "unreleased",
+    "version": "1.5.3",
     "new": [
       {
         "symbol": "puzzlepiece.extension",
