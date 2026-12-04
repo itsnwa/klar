@@ -271,6 +271,7 @@ final class ExtensionBrowserBridge {
         pendingChanges.removeValue(forKey: ObjectIdentifier(tab))
         controller.didCloseTab(tab, windowIsClosing: windowIsClosing)
         ExtensionManager.shared.extensionPages.tabDidClose(tab.browserTab.id)
+        ExtensionManager.shared.extensionDebugger.tabDidClose(tab.browserTab.id)
     }
 
     private func syncActiveTab(of window: ExtensionBrowserWindow) {

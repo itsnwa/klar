@@ -215,6 +215,20 @@ extension ExtensionManager: WKWebExtensionControllerDelegate {
                 }
                 return
             }
+            if api == ExtensionDebuggerCompatibility.permission {
+                guard allowsKlarAPI(api, in: extensionContext), let method = request?["method"] as? String else {
+                    return replyHandler(nil, DelegateError.unavailable("This extension doesn't have access to Klar's debugger API."))
+                }
+                Task {
+                    do {
+                        replyHandler(try await extensionDebugger.receive(method, options: options, context: extensionContext,
+                                                                         bridge: bridge), nil)
+                    } catch {
+                        replyHandler(nil, error)
+                    }
+                }
+                return
+            }
             if ExtensionLibraryCompatibility.permissions.contains(api) {
                 guard allowsKlarAPI(api, in: extensionContext), let method = request?["method"] as? String else {
                     return replyHandler(nil, DelegateError.unavailable("This extension doesn't have access to Klar's \(api) API."))
@@ -259,6 +273,9 @@ extension ExtensionManager: WKWebExtensionControllerDelegate {
             case ExtensionDownloadCompatibility.permission:
                 guard allowsKlarAPI(api, in: extensionContext) else { return completionHandler(unavailable) }
                 extensionDownloads.connect(port, owner: extensionContext.uniqueIdentifier)
+            case ExtensionDebuggerCompatibility.permission:
+                guard allowsKlarAPI(api, in: extensionContext) else { return completionHandler(unavailable) }
+                extensionDebugger.connect(port, owner: extensionContext.uniqueIdentifier)
             case "history", "sessions", "tabGroups", "bookmarks":
                 guard allowsKlarAPI(api, in: extensionContext) else { return completionHandler(unavailable) }
                 extensionLibrary.connect(port, api: api, owner: extensionContext.uniqueIdentifier)

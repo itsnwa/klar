@@ -67,6 +67,7 @@ struct SplitPanesView: View {
                         LockedPane(cornerRadius: paneCornerRadius)
                     } else if isOnScreen {
                         UnresponsivePane(tab: tab, cornerRadius: paneCornerRadius)
+                        ExtensionControlBar(tab: tab)
                     }
                 }
                 .layoutValue(key: SplitPaneRole.self, value: .tab(tab.id))
@@ -526,6 +527,45 @@ private struct UnresponsivePane: View {
         let host = URL(string: tab.url)?.host(percentEncoded: false).map { $0.hasPrefix("www.") ? String($0.dropFirst(4)) : $0 }
         let busy = host.map { "\($0) is busy and doesn't answer." } ?? "It's busy and doesn't answer."
         return busy + " Wait for it to finish, or reload it to start it again."
+    }
+}
+
+/// An extension controlling the page through chrome.debugger
+/// (`BrowserTab.controllingExtension`): a bar at the pane's top saying so,
+/// with Stop, which lets go of every tab the extension controls
+/// (`ExtensionDebuggerCompatibility.stopControlling`). Only in the hierarchy
+/// while it shows; the page takes clicks everywhere else.
+private struct ExtensionControlBar: View {
+    @ObservedObject var tab: BrowserTab
+
+    var body: some View {
+        ZStack {
+            if let name = tab.controllingExtension {
+                HStack(spacing: 8) {
+                    Image(systemName: "cursorarrow.motionlines")
+                        .foregroundStyle(.secondary)
+                    Text("\(name) is controlling this tab")
+                        .lineLimit(1)
+                    Button("Stop") {
+                        ExtensionManager.shared.extensionDebugger.stopControlling(tab.id)
+                    }
+                    .buttonStyle(.bordered)
+                    .buttonBorderShape(.capsule)
+                    .controlSize(.small)
+                }
+                .padding(.leading, 14)
+                .padding(.trailing, 6)
+                .padding(.vertical, 6)
+                .spaceGlass(in: Capsule())
+                .glassEffectTransition(.identity)
+                .shadow(color: .black.opacity(0.12), radius: 8, y: 3)
+                .padding(.top, 10)
+                .padding(.horizontal, 16)
+                .transition(.move(edge: .top).combined(with: .opacity))
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .animation(.spring(response: 0.35, dampingFraction: 0.85), value: tab.controllingExtension)
     }
 }
 

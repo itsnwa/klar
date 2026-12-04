@@ -5,7 +5,7 @@
       {
         "symbol": "puzzlepiece.extension",
         "title": "More from Chrome extensions",
-        "detail": "Extensions can open a side panel beside your page and work with your history, saved tabs, tab groups and recently closed tabs, so the ChatGPT extension can look things up, bookmark and group your tabs for you."
+        "detail": "Extensions can open a side panel beside your page and work with your history, saved tabs, tab groups and recently closed tabs, so the ChatGPT extension can look things up, bookmark and group your tabs for you, and act on pages for you, with a bar on the tab while it’s in control."
       }
     ],
     "improvements": [

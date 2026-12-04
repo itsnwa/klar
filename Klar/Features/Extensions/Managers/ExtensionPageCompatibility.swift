@@ -94,6 +94,7 @@ final class ExtensionPageCompatibility {
     nonisolated static let transportPermissions = permissions
         .union([ExtensionDownloadCompatibility.permission])
         .union(ExtensionLibraryCompatibility.permissions)
+        .union([ExtensionDebuggerCompatibility.permission])
 
     /// The permissions of Klar's own APIs an extension can use, so they
     /// aren't listed as unsupported
@@ -102,7 +103,8 @@ final class ExtensionPageCompatibility {
         let optional = webExtension.manifest["optional_permissions"] as? [String] ?? []
         if optional.contains("nativeMessaging"), !required.contains("nativeMessaging") { return [] }
         return permissions.union(ExtensionLibraryCompatibility.permissions)
-            .union(ExtensionDownloadCompatibility.permissions).intersection(required)
+            .union(ExtensionDownloadCompatibility.permissions)
+            .union([ExtensionDebuggerCompatibility.permission]).intersection(required)
     }
 
     func start(_ context: WKWebExtensionContext, record: ExtensionRecord) {
@@ -262,10 +264,13 @@ final class ExtensionPageCompatibility {
             return reply(nil, Self.error("This extension doesn't have access to that Klar API."))
         }
         let options = request["options"] as? [String: Any] ?? [:]
-        if api == "sidePanel", method == "chatGPTSession" {
+        if api == "sidePanel", method == "chatGPTSession" || method == "chatGPTRequest" {
             Task {
                 do {
-                    reply(try await ChatGPTWorkerSession.fetch(for: state.context), nil)
+                    let path = method == "chatGPTSession" ? ChatGPTWorkerSession.sessionPath : options["path"] as? String ?? ""
+                    reply(try await ChatGPTWorkerSession.fetch(path, query: options["query"] as? String,
+                                                               headers: options["headers"] as? [String: String] ?? [:],
+                                                               for: state.context), nil)
                 } catch {
                     reply(nil, error)
                 }
@@ -529,7 +534,33 @@ private final class ExtensionHostedPage: NSObject, WKNavigationDelegate, WKUIDel
         chatGPTCookies = cookies
         if let cookies {
             configuration.websiteDataStore = cookies.dataStore
+            // WebKit holds every frame in an extension's view to Manifest V3's
+            // rules (no 'unsafe-inline', 'unsafe-eval' or blob: workers), the
+            // websites in it too, where Chrome holds only the extension's own
+            // pages to them: the frames ChatGPT draws parts of its answers in
+            // (cdn.platform.openai.com) failed, as "This response couldn't
+            // load". The panel's page keeps the policy WebKit serves it with;
+            // its frames follow their own sites'.
+            let setMode = Selector(("_setContentSecurityPolicyModeForExtension:"))
+            if configuration.responds(to: setMode) {
+                // _WKContentSecurityPolicyModeForExtensionNone; not KVC-compliant
+                typealias SetMode = @convention(c) (AnyObject, Selector, UInt) -> Void
+                unsafeBitCast(configuration.method(for: setMode), to: SetMode.self)(configuration, setMode, 0)
+            }
         }
+        #if DEBUG
+        // What goes wrong in the ChatGPT panel's frames: errors, failed loads
+        // and refused content, with the frame's host, in the trace
+        if cookies != nil, ExtensionPageCompatibility.tracesChatGPT {
+            if configuration.userContentController === context.webViewConfiguration?.userContentController {
+                configuration.userContentController = WKUserContentController()
+            }
+            configuration.userContentController.addUserScript(WKUserScript(
+                source: Self.panelTraceScript, injectionTime: .atDocumentStart, forMainFrameOnly: false
+            ))
+            configuration.userContentController.add(PanelTraceRelay(), name: "klarPanelTrace")
+        }
+        #endif
         if offscreen {
             // Its own controller, unless it has one already (for sandboxed pages)
             if configuration.userContentController === context.webViewConfiguration?.userContentController {
@@ -557,6 +588,24 @@ private final class ExtensionHostedPage: NSObject, WKNavigationDelegate, WKUIDel
             isListening = true
         }
     }
+
+    #if DEBUG
+    private static let panelTraceScript = #"""
+        (() => {
+          const post = (kind, text) => {
+            try { webkit.messageHandlers.klarPanelTrace.postMessage(`${location.host || location.protocol} ${kind}: ${String(text).slice(0, 300)}`); } catch {}
+          };
+          const describe = (value) => value?.stack ?? value?.message ?? (typeof value === "object" ? JSON.stringify(value)?.slice(0, 200) : String(value));
+          for (const level of ["error", "warn"]) {
+            const original = console[level];
+            console[level] = (...args) => { post(`console.${level}`, args.map(describe).join(" ")); return original.apply(console, args); };
+          }
+          addEventListener("error", (event) => post("error", event.message || `${event.target?.tagName ?? "?"} ${event.target?.src ?? event.target?.href ?? ""}`), true);
+          addEventListener("unhandledrejection", (event) => post("rejection", describe(event.reason)));
+          addEventListener("securitypolicyviolation", (event) => post("csp", `${event.violatedDirective} ${event.blockedURI}`));
+        })();
+        """#
+    #endif
 
     func load() {
         pendingNavigation = webView.load(URLRequest(url: url))
@@ -685,6 +734,16 @@ private final class ExtensionHostedPage: NSObject, WKNavigationDelegate, WKUIDel
     }
 }
 
+#if DEBUG
+/// Logs what the ChatGPT panel's trace script reports
+private final class PanelTraceRelay: NSObject, WKScriptMessageHandler {
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard let line = message.body as? String else { return }
+        logInfo(.extensions, "ChatGPT side panel \(line.components(separatedBy: .newlines).joined(separator: " "))")
+    }
+}
+#endif
+
 /// Passes a page's script message on, without the controller holding its receiver
 private final class ScriptMessageRelay: NSObject, WKScriptMessageHandler {
     private let receive: @MainActor () -> Void
@@ -709,11 +768,32 @@ private final class ScriptMessageRelay: NSObject, WKScriptMessageHandler {
 /// to chatgpt.com: what Chrome gives it.
 @MainActor
 private enum ChatGPTWorkerSession {
-    static let url = URL(string: "https://chatgpt.com/api/auth/session")!
+    static let sessionPath = "/api/auth/session"
+    private static let site = URL(string: "https://chatgpt.com")!
 
-    static func fetch(for context: WKWebExtensionContext) async throws -> [String: Any] {
-        guard ExtensionPageCompatibility.isChatGPT(context), context.hasAccess(to: url) else {
-            throw ExtensionManager.DelegateError.unavailable("Klar can't look up this session.")
+    /// The worker's GET requests that need the account's cookies: its
+    /// session lookup, and its identity for browser control
+    /// (`/backend-api/aura/identity`), which the chat API's token alone
+    /// doesn't sign in
+    static func allows(_ path: String) -> Bool {
+        path == sessionPath || (path.hasPrefix("/backend-api/aura/") && !path.contains(".."))
+    }
+
+    /// Headers the worker set that go along; never cookies, the host or
+    /// the origin, which are Klar's to set
+    private static let forwardedHeaders: Set<String> = [
+        "authorization", "chatgpt-account-id", "accept", "accept-language", "oai-device-id", "oai-language",
+        "oai-client-version", "x-openai-target-path", "x-openai-target-route",
+    ]
+
+    static func fetch(_ path: String, query: String?, headers: [String: String],
+                      for context: WKWebExtensionContext) async throws -> [String: Any] {
+        var components = URLComponents(url: site, resolvingAgainstBaseURL: false)!
+        components.path = path
+        components.percentEncodedQuery = query.flatMap { $0.isEmpty ? nil : $0 }
+        guard allows(path), let url = components.url, url.host() == site.host(),
+              ExtensionPageCompatibility.isChatGPT(context), context.hasAccess(to: url) else {
+            throw ExtensionManager.DelegateError.unavailable("Klar can't make this request.")
         }
         let store = SpaceManager.shared.websiteDataStore(forProfile: nil)
         let cookies = await store.httpCookieStore.allCookies().filter { cookie in
@@ -722,11 +802,16 @@ private enum ChatGPTWorkerSession {
         }
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData, timeoutInterval: 15)
         request.httpShouldHandleCookies = false
+        for (name, value) in headers where forwardedHeaders.contains(name.lowercased()) {
+            request.setValue(value, forHTTPHeaderField: name)
+        }
         for (name, value) in HTTPCookie.requestHeaderFields(with: cookies) {
             request.setValue(value, forHTTPHeaderField: name)
         }
         request.setValue(WebViewConfiguration.safariUserAgent, forHTTPHeaderField: "User-Agent")
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        if request.value(forHTTPHeaderField: "Accept") == nil {
+            request.setValue("application/json", forHTTPHeaderField: "Accept")
+        }
 
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpCookieStorage = nil
@@ -736,7 +821,7 @@ private enum ChatGPTWorkerSession {
         defer { session.finishTasksAndInvalidate() }
         let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse, data.count <= 1_000_000 else {
-            throw ExtensionManager.DelegateError.unavailable("The session lookup failed.")
+            throw ExtensionManager.DelegateError.unavailable("The request failed.")
         }
         return ["status": http.statusCode, "body": String(decoding: data, as: UTF8.self)]
     }

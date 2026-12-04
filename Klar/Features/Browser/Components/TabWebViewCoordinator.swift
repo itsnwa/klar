@@ -694,7 +694,10 @@ class TabWebViewCoordinator: NSObject, ObservableObject, WKNavigationDelegate, W
     var keepsWebViewInWindow: Bool {
         let mediaState = MediaControlManager.shared.tabMediaStates[tab.id]
         let isPlayingMuted = mediaState.map { $0.isMediaMuted && !$0.isMediaPaused } ?? false
+        // An extension controlling the page clicks, types and takes
+        // screenshots in it in the background, as in Chrome
         return isInspectorOpen || tab.isPlayingMedia || isPlayingMuted || webView.isCapturingMedia
+            || tab.controllingExtension != nil
     }
 
     /// Whether the page's Web Audio can be let go of while it's out of
@@ -1256,6 +1259,7 @@ class TabWebViewCoordinator: NSObject, ObservableObject, WKNavigationDelegate, W
         // A navigation: the open tab goes along, unless it started it
         lastHistoryItem = webView.backForwardList.currentItem
         tab.didNavigate()
+        ExtensionManager.shared.extensionDebugger.documentDidCommit(in: tab)
     }
 
     /// A content rule list acted on one of the page's loads: WebKit's private

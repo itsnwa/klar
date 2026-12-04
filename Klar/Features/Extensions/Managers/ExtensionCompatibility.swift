@@ -334,10 +334,10 @@ nonisolated enum ExtensionCompatibility {
         }
 
         // ChatGPT registers these listeners before its background startup
-        // completes. Accept the subscriptions so its sign-in handler can run.
-        if (isServiceWorker) {
-          const workerEvents = { debugger: ["onDetach", "onEvent"] };
-          if (!canUseTransport) workerEvents.downloads = ["onCreated", "onChanged"];
+        // completes. Accept the subscriptions so its sign-in handler can run,
+        // where Klar's own debugger and downloads can't be had.
+        if (isServiceWorker && !canUseTransport) {
+          const workerEvents = { debugger: ["onDetach", "onEvent"], downloads: ["onCreated", "onChanged"] };
           for (const [namespace, names] of Object.entries(workerEvents)) {
             if (!permissions.has(namespace)) continue;
             fill(chrome, namespace, {});
@@ -447,7 +447,10 @@ nonisolated enum ExtensionCompatibility {
         })?.catch?.(() => {});
         const requestKlar = async (api, method, options = {}, target) => {
           if (!sendNative) throw new Error("Klar couldn't reach the extension API.");
-          if (!tracesKlarCalls || api === "sidePanel") return sendNative(klarHost, { api, method, options, target });
+          // The debugger traces its commands itself (ExtensionDebuggerCompatibility)
+          if (!tracesKlarCalls || api === "debugger" || (api === "sidePanel" && ["reportWorkerStatus", "getContexts", "chatGPTSession"].includes(method))) {
+            return sendNative(klarHost, { api, method, options, target });
+          }
           const started = performance.now();
           let done = false;
           const slow = setTimeout(() => { if (!done) traceKlarCall(`${api}.${method} still waiting after 5 s`); }, 5000);
@@ -479,6 +482,18 @@ nonisolated enum ExtensionCompatibility {
           // (ChatGPTWorkerSession), so the worker is signed in as in Chrome.
           const sessionFromKlar = async () => {
             const { status, body } = await requestKlar("sidePanel", "chatGPTSession");
+            const empty = [101, 204, 205, 304].includes(status);
+            return new Response(empty ? null : body, { status, headers: { "Content-Type": "application/json" } });
+          };
+          // Its identity for browser control too (/backend-api/aura/…), which
+          // needs the account's cookies besides the chat API's token: Klar
+          // makes the GET with the headers the worker set and the cookies.
+          const isKlarRequest = (url, method) => method === "GET" && url.origin === "https://chatgpt.com"
+            && url.pathname.startsWith("/backend-api/aura/");
+          const requestFromKlar = async (url, input, init) => {
+            const headers = Object.fromEntries(new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined)));
+            const { status, body } = await requestKlar("sidePanel", "chatGPTRequest",
+                                                       { path: url.pathname, query: url.search.slice(1), headers });
             const empty = [101, 204, 205, 304].includes(status);
             return new Response(empty ? null : body, { status, headers: { "Content-Type": "application/json" } });
           };
@@ -527,6 +542,54 @@ nonisolated enum ExtensionCompatibility {
               keep(runtime);
             } catch {}
           }
+          // Ports other pages open to the worker: their names, where from and
+          // when they close
+          if (tracesChatGPT) {
+            runtime.onConnect.addListener((port) => {
+              let from = "no url";
+              try { const url = new URL(port.sender?.url ?? ""); from = url.pathname + (url.searchParams.has("scopeId") ? "?scopeId" : ""); } catch {}
+              traceKlarCall(`port ${String(port.name).slice(0, 40)} from ${from}${port.sender?.tab ? " (tab)" : ""}${port.sender?.frameId != null ? ` frame ${port.sender.frameId}` : ""}`);
+              port.onDisconnect.addListener(() => traceKlarCall(`port ${String(port.name).slice(0, 40)} closed`));
+            });
+          }
+          // WebKit's own tab and window calls: method, time and failure only
+          if (tracesChatGPT) {
+            for (const [namespace, methods] of [["tabs", ["create", "update", "remove", "get", "query", "group", "ungroup",
+                                                          "sendMessage", "captureVisibleTab", "reload", "goBack", "goForward"]],
+                                                ["windows", ["create", "get", "getAll", "update"]],
+                                                ["scripting", ["executeScript", "insertCSS", "removeCSS"]],
+                                                ["storage.session", ["get", "set", "remove"]],
+                                                ["permissions", ["contains", "request", "getAll"]]]) {
+              const api = namespace.split(".").reduce((object, key) => object?.[key], chrome);
+              for (const name of methods) {
+                const original = api?.[name];
+                if (typeof original !== "function") continue;
+                try {
+                  api[name] = (...args) => {
+                    const started = performance.now();
+                    const label = `${namespace}.${name}`;
+                    const slow = setTimeout(() => traceKlarCall(`${label} still waiting after 5 s`), 5000);
+                    const result = original.apply(api, args);
+                    if (typeof result?.then !== "function") { clearTimeout(slow); return result; }
+                    return result.then((value) => {
+                      clearTimeout(slow);
+                      if (name === "create" || name === "update" || namespace === "scripting" || performance.now() - started > 1000) {
+                        const shape = namespace === "tabs" && value && typeof value === "object" && !Array.isArray(value)
+                          ? ` (status ${value.status}, ${String(value.url ?? "no url").split(":")[0]})` : "";
+                        traceKlarCall(`${label} after ${Math.round(performance.now() - started)} ms: ok${shape}`);
+                      }
+                      return value;
+                    }, (error) => {
+                      clearTimeout(slow);
+                      traceKlarCall(`${label} after ${Math.round(performance.now() - started)} ms: ${error?.message ?? error}`);
+                      throw error;
+                    });
+                  };
+                } catch {}
+              }
+              keep(api);
+            }
+          }
           globalThis.fetch = (input, ...args) => {
             let url;
             try {
@@ -541,7 +604,9 @@ nonisolated enum ExtensionCompatibility {
               && method === "GET";
             const request = isSessionLookup
               ? sessionFromKlar().catch(() => fetchRequest(input, ...args))
-              : fetchRequest(input, ...args);
+              : isKlarRequest(url, method)
+                ? requestFromKlar(url, input, args[0]).catch(() => fetchRequest(input, ...args))
+                : fetchRequest(input, ...args);
             let step;
             if (url.origin === "https://chatgpt.com" && url.pathname === "/api/auth/session") {
               step = "worker session";
@@ -549,6 +614,15 @@ nonisolated enum ExtensionCompatibility {
               step = "tunnel registration";
             } else if (url.protocol === "https:" && /^\/v1\/tunnels\/[^/]+\/poll$/.test(url.pathname)) {
               step = "tunnel polling";
+            }
+            if (!step && tracesChatGPT) {
+              // Any other request: its method, address without the query, status and time
+              const started = performance.now();
+              const label = `fetch ${method} ${url.host}${url.pathname.replace(/[0-9a-f-]{20,}/gi, "…")}`;
+              request.then((response) => {
+                const elapsed = Math.round(performance.now() - started);
+                if (!response.ok || elapsed > 1000) traceKlarCall(`${label} after ${elapsed} ms: HTTP ${response.status}`);
+              }, (error) => traceKlarCall(`${label} after ${Math.round(performance.now() - started)} ms: ${error?.message ?? error}`));
             }
             if (!step || !tracesChatGPT) return request;
             request.then(async (response) => {
@@ -803,6 +877,68 @@ nonisolated enum ExtensionCompatibility {
             })(), callback),
             ...klarEvents("tabGroups", ["onCreated", "onUpdated", "onRemoved", "onMoved"],
                           async ([group]) => [(await placed([group]))[0]]),
+          });
+        }
+
+        // The DevTools protocol for a tab, the part Klar has
+        // (ExtensionDebuggerCompatibility). Klar names a tab by its window's
+        // frame and index as it's attached, and by its ID afterwards; a tab's
+        // target ID is its ID in hex, as its main frame's.
+        if (permissions.has("debugger") && sendNative && chrome.debugger == null && chrome.tabs && chrome.windows) {
+          const tabs = chrome.tabs;
+          const windows = chrome.windows;
+          const attached = new Set();
+          const targetID = (tabId) => tabId.toString(16).toUpperCase().padStart(32, "0");
+          const tabOf = (target) => {
+            if (typeof target?.tabId === "number") return target.tabId;
+            if (typeof target?.targetId === "string" && /^[0-9A-F]{32}$/.test(target.targetId)) {
+              return parseInt(target.targetId, 16);
+            }
+            throw new Error("Klar can only debug a tab.");
+          };
+          const events = klarEvents("debugger", ["onEvent", "onDetach"], (args, event) => {
+            if (event === "onDetach") attached.delete(args[0]?.tabId);
+            return args;
+          });
+          // A failure before Klar has the request, in a traced Debug build
+          const traced = (name, promise) => tracesKlarCalls
+            ? promise.catch((error) => {
+              // Detaching from every tab, as ChatGPT does every 30 s, isn't news
+              if (!(name === "detach" && /not attached/.test(error?.message ?? ""))) {
+                traceKlarCall(`debugger.${name} failed: ${error?.message ?? error}`);
+              }
+              throw error;
+            })
+            : promise;
+          fill(chrome, "debugger", {
+            attach: (target, version, callback) => respond(traced("attach", (async () => {
+              const tabId = tabOf(target);
+              const tab = await tabs.get(tabId);
+              const window = await windows.get(tab.windowId);
+              await requestKlar("debugger", "attach", { tabId, tab: {
+                left: window.left, top: window.top, width: window.width, height: window.height,
+                focused: window.focused, index: tab.index,
+              } });
+              attached.add(tabId);
+            })()), callback),
+            detach: (target, callback) => respond(traced("detach", (async () => {
+              const tabId = tabOf(target);
+              await requestKlar("debugger", "detach", { tabId });
+              attached.delete(tabId);
+            })()), callback),
+            sendCommand: (target, method, ...args) => {
+              const callback = typeof args.at(-1) === "function" ? args.pop() : undefined;
+              return respond(traced(`sendCommand ${method} ${JSON.stringify(target)}`, (async () => requestKlar("debugger", "sendCommand", {
+                tabId: tabOf(target), method, params: args[0] ?? {},
+              }))()), callback);
+            },
+            getTargets: (callback) => respond(tabs.query({}).then((list) => list.filter((tab) => !tab.incognito).map((tab) => ({
+              type: "page", id: targetID(tab.id), tabId: tab.id, attached: attached.has(tab.id),
+              title: tab.title ?? "", url: tab.url ?? "", faviconUrl: tab.favIconUrl,
+            }))), callback),
+            DetachReason: Object.freeze({ CANCELED_BY_USER: "canceled_by_user", TARGET_CLOSED: "target_closed" }),
+            TargetInfoType: Object.freeze({ PAGE: "page", BACKGROUND_PAGE: "background_page", WORKER: "worker", OTHER: "other" }),
+            ...events,
           });
         }
 

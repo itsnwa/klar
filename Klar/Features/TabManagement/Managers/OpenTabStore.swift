@@ -293,11 +293,16 @@ final class OpenTabStore {
     }
 
     /// Whether a window's page can be in a group: an open tab, or a page
-    /// that becomes one. Not a private tab, a page a script opened, an
-    /// empty pane or a saved tab's page.
+    /// that becomes one, a blank one too (an extension's new tab, which it
+    /// groups before it goes anywhere). Not a private tab, a page a script
+    /// opened, an empty pane or a saved tab's page.
     func canGroup(_ page: BrowserTab, in window: TabManager) -> Bool {
         if page.openTabID != nil {
             return SidebarStore.shared.browserToSidebarTabMapping[page.id] == nil
+        }
+        if page.isEmpty {
+            return !page.isPrivate && !page.hasOpener && !window.isEmptyPane(page)
+                && SidebarStore.shared.browserToSidebarTabMapping[page.id] == nil
         }
         return isOpenTabPage(page, in: window)
     }

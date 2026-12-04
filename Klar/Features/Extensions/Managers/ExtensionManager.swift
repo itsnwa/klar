@@ -55,6 +55,7 @@ final class ExtensionManager: NSObject, ObservableObject {
     let extensionPages = ExtensionPageCompatibility()
     let extensionDownloads = ExtensionDownloadCompatibility()
     let extensionLibrary = ExtensionLibraryCompatibility()
+    let extensionDebugger = ExtensionDebuggerCompatibility()
 
     /// Installed extensions, by name.
     @Published private(set) var items: [Item] = []
@@ -214,6 +215,7 @@ final class ExtensionManager: NSObject, ObservableObject {
         extensionPages.stop(id)
         extensionDownloads.stop(owner: id)
         extensionLibrary.stop(owner: id)
+        extensionDebugger.stop(owner: id)
         nativeMessaging.disconnect(extensionID: id)
         context.action(for: nil)?.closePopup()
         do {

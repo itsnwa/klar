@@ -69,6 +69,11 @@ class BrowserTab: ObservableObject, Identifiable, Equatable, Codable {
     /// coordinator, from WebKit's private responsiveness callbacks.
     @Published var isUnresponsive = false
 
+    /// The extension controlling the page through chrome.debugger, by name:
+    /// its pane says so, with Stop (`ExtensionControlBar`). Set by
+    /// `ExtensionDebuggerCompatibility`. Not saved.
+    @Published var controllingExtension: String?
+
     /// What the page's badge says (the Badging API, from the page or its
     /// site's service worker; WebNotifications): a count or a dot on the
     /// tab's row and pinned tile. Cleared as the tab loads another document;
