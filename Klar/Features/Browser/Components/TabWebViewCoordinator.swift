@@ -233,17 +233,22 @@ class TabWebViewCoordinator: NSObject, ObservableObject, WKNavigationDelegate, W
         // Setup observers
         setupObservers()
 
-        // Initialize navigation state
-        updateCanGoBack()
-        updateCanGoForward()
-
         // Sync any state already present on the WebView before observers attached.
         // Relevant for the createWebViewWith handoff: WebKit may have already begun
         // loading the URL (and even set title) by the time SwiftUI instantiates this
         // coordinator, and KVO with `.new` won't replay those values.
         lastHistoryItem = webView.backForwardList.currentItem
-        if webView.url != nil { updateURL() }
-        if let title = webView.title, !title.isEmpty { updateTitle() }
+        // Not now: SwiftUI makes the coordinator in a view update
+        // (`makeCoordinator`), where publishing the tab's and TabManager's
+        // changes isn't allowed. Queued as the KVO callbacks are, so the
+        // ones that come meanwhile still land after it.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, !self.isCleanedUp else { return }
+            self.updateCanGoBack()
+            self.updateCanGoForward()
+            if self.webView.url != nil { self.updateURL() }
+            if let title = self.webView.title, !title.isEmpty { self.updateTitle() }
+        }
     }
     
     private func setupObservers() {
