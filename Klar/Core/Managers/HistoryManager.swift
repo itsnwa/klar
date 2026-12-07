@@ -2,8 +2,10 @@ import Foundation
 import Combine
 
 /// Browsing history, in a SQLite database of its own
-/// (`History.sqlite`): one row per address, with its title, visit count and
-/// last visit.
+/// (`History.sqlite`): one row per address, with its title, visit count,
+/// last visit, host and frecency (its visits, each counting less as it ages,
+/// see `Frecency`). The same database keeps the command palette's picks
+/// (`PalettePick`): what was chosen for what was typed.
 ///
 /// Every read and write runs on one serial queue: page loads never wait on
 /// the main thread, and writes are serialized. Titles and addresses are
@@ -12,7 +14,7 @@ import Combine
 @MainActor
 final class HistoryManager: ObservableObject {
     /// The history of the shared profile: every space without one of its own.
-    static let shared = HistoryManager(directory: HistoryManager.historyDirectory)
+    static let shared = HistoryManager(directory: HistoryManager.historyDirectory, importsTypedHistory: true)
 
     /// The history of each space with a separate profile, loaded when first used.
     private static var profiles: [UUID: HistoryManager] = [:]
@@ -38,6 +40,7 @@ final class HistoryManager: ObservableObject {
             return
         }
         history.recentEntries = []
+        history.palettePicks = []
         history.store.close {
             try? FileManager.default.removeItem(at: directory)
         }
@@ -62,15 +65,24 @@ final class HistoryManager: ObservableObject {
     /// History list), so it can follow without fetching everything again.
     let changes = PassthroughSubject<HistoryChange, Never>()
 
+    /// What was picked in the command palette for what was typed, all of
+    /// them: a few hundred at most, kept here so ranking never waits on the
+    /// store's queue for them.
+    private(set) var palettePicks: [PalettePick] = []
+
     private let store: HistoryStore
     private var cleanupTimer: Timer?
     /// Numbers the refetches of `recentEntries`, so an older one landing
     /// late can't bring back an entry deleted since.
     private var recentEntriesGeneration = 0
+    /// The same for `palettePicks`
+    private var palettePicksGeneration = 0
 
     // MARK: - Initialization
 
-    private init(directory: URL) {
+    /// `importsTypedHistory`: the shared profile's, which takes in what was
+    /// typed into new tabs before picks were kept (see `importTypedHistory`).
+    private init(directory: URL, importsTypedHistory: Bool = false) {
         // Opened on the store's queue, ahead of anything else enqueued
         // there, so launch doesn't wait on it.
         store = HistoryStore { Self.openDatabase(in: directory) }
@@ -82,6 +94,11 @@ final class HistoryManager: ObservableObject {
                 self?.applyRecentEntries(recent, generation: generation)
             }
         }
+
+        if importsTypedHistory {
+            importTypedHistory()
+        }
+        reloadPalettePicks()
 
         schedulePeriodicCleanup()
     }
@@ -118,18 +135,13 @@ final class HistoryManager: ObservableObject {
         }
     }
 
-    /// History entries whose title or URL contain `searchText`, most visited
-    /// first; the most recent entries when it's empty. The store is searched
-    /// off the main thread.
-    func getURLSuggestions(for searchText: String, limit: Int = 8) async -> [HistoryEntryData] {
-        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-
-        guard !query.isEmpty else {
-            return Array(recentEntries.prefix(limit))
-        }
-
-        return await store.perform(or: []) { database in
-            Self.searchEntries(matching: query, order: .mostVisited, limit: limit, in: database)
+    /// What the command palette ranks from history for `query`, searched off
+    /// the main thread (see `paletteCandidates(words:hostPrefix:in:)`).
+    func paletteCandidates(for query: FuzzySearch.Query) async -> PaletteHistory {
+        let words = query.words
+        let hostPrefix = query.hostPrefix
+        return await store.perform(or: PaletteHistory()) { database in
+            Self.paletteCandidates(words: words, hostPrefix: hostPrefix, in: database)
         }
     }
 
@@ -244,7 +256,9 @@ final class HistoryManager: ObservableObject {
     /// Clear all history
     func clearHistory() {
         recentEntries = []
+        palettePicks = []
         let generation = nextRecentEntriesGeneration()
+        palettePicksGeneration &+= 1
         store.async { [weak self] database in
             Self.deleteAllHistory(in: database)
             // A visit recorded just before may already have reached the list.
@@ -257,7 +271,9 @@ final class HistoryManager: ObservableObject {
         changes.send(.reloaded)
     }
 
-    /// Removes the entry for the entry's URL.
+    /// Removes the entry for the entry's URL, and the palette's picks of it,
+    /// so a page removed from history no longer comes first for what was
+    /// typed for it.
     func removeEntry(_ entry: HistoryEntryData) {
         let url = entry.url
         // Off the lists right away; the refetch below fills the gap it leaves.
@@ -266,6 +282,12 @@ final class HistoryManager: ObservableObject {
         }
         changes.send(.removed(url: url))
 
+        let target = PalettePick.target(forURL: url)
+        let removesPicks = palettePicks.contains { $0.target == target }
+        if removesPicks {
+            palettePicks.removeAll { $0.target == target }
+        }
+
         let generation = nextRecentEntriesGeneration()
         store.async { [weak self] database in
             Self.deleteEntry(withURL: url, in: database)
@@ -273,6 +295,149 @@ final class HistoryManager: ObservableObject {
             Task { @MainActor [weak self] in
                 self?.applyRecentEntries(recent, generation: generation)
             }
+        }
+        if removesPicks {
+            changePalettePicks { database in
+                try database.run("DELETE FROM palette_picks WHERE target = ?", target)
+            }
+        }
+    }
+
+    // MARK: - Palette Picks
+
+    /// Remembers that `target` was picked in the command palette with
+    /// `input` typed (`FuzzySearch.Query.text`), so it ranks higher for that
+    /// text and what starts it. Other targets picked for the same input
+    /// count half as much from now on, so a new choice takes over quickly.
+    /// Not for private browsing: the caller leaves it out.
+    func recordPalettePick(input: String, target: String, url: String, title: String) {
+        let now = Date()
+        let weight = Frecency.weight(at: now, halfLife: Frecency.pickHalfLife)
+
+        var picks = palettePicks
+        for index in picks.indices where picks[index].input == input && picks[index].target != target {
+            picks[index].uses *= 0.5
+        }
+        if let index = picks.firstIndex(where: { $0.input == input && $0.target == target }) {
+            picks[index].uses += weight
+            picks[index].url = url
+            picks[index].title = title
+            picks[index].lastUsedAt = now
+        } else {
+            picks.append(PalettePick(input: input, target: target, url: url, title: title, uses: weight, lastUsedAt: now))
+        }
+        palettePicks = picks
+
+        changePalettePicks { database in
+            try database.transaction {
+                try database.run("""
+                    UPDATE palette_picks SET uses = uses * 0.5 WHERE input = ?1 AND target != ?2
+                    """, input, target)
+                try database.run("""
+                    INSERT INTO palette_picks (input, target, url, title, uses, last_used_at)
+                    VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+                    ON CONFLICT (input, target) DO UPDATE SET
+                        url = excluded.url,
+                        title = excluded.title,
+                        uses = uses + excluded.uses,
+                        last_used_at = excluded.last_used_at
+                    """, input, target, url, title, weight, now)
+            }
+        }
+    }
+
+    /// Runs `change` on the store's queue, then reads the picks back, so
+    /// they're the stored ones even if this came before the first read.
+    private func changePalettePicks(_ change: @escaping @Sendable (SQLiteDatabase) throws -> Void) {
+        palettePicksGeneration &+= 1
+        let generation = palettePicksGeneration
+        store.async { [weak self] database in
+            do {
+                try change(database)
+            } catch {
+                logError(.history, "Failed to change palette picks: \(error)")
+            }
+            let picks = Self.fetchPalettePicks(in: database)
+            Task { @MainActor [weak self] in
+                self?.applyPalettePicks(picks, generation: generation)
+            }
+        }
+    }
+
+    private func reloadPalettePicks() {
+        palettePicksGeneration &+= 1
+        let generation = palettePicksGeneration
+        store.async { [weak self] database in
+            let picks = Self.fetchPalettePicks(in: database)
+            Task { @MainActor [weak self] in
+                self?.applyPalettePicks(picks, generation: generation)
+            }
+        }
+    }
+
+    /// Applies a read of the picks unless a newer change was made since.
+    private func applyPalettePicks(_ picks: [PalettePick], generation: Int) {
+        guard generation == palettePicksGeneration else { return }
+        palettePicks = picks
+    }
+
+    /// What was typed into new tabs and where it led, which Klar kept in
+    /// UserDefaults (`TypedHistory`) before picks, brought in as picks once:
+    /// what was typed is the input, its visits the uses, as of when it was
+    /// last typed. Rows picked by address (their address was recorded as
+    /// typed) are left out.
+    private func importTypedHistory() {
+        let defaults = UserDefaults.standard
+        let key = "TypedHistory"
+        guard let data = defaults.data(forKey: key) else { return }
+        defaults.removeObject(forKey: key)
+
+        struct TypedEntry: Decodable {
+            let originalInput: String
+            let finalURL: String
+            let timestamp: Date
+            let visitCount: Int?
+        }
+        guard let entries = try? JSONDecoder().decode([TypedEntry].self, from: data) else {
+            logError(.history, "Failed to read typed history to import")
+            return
+        }
+
+        let picks = entries.compactMap { entry -> PalettePick? in
+            guard !entry.originalInput.contains("://"),
+                  let query = FuzzySearch.Query(entry.originalInput),
+                  URL(string: entry.finalURL) != nil else { return nil }
+            let title: String
+            if let search = SiteShortcuts.searchQuery(in: entry.finalURL) {
+                title = "\(search.query) at \(search.siteName)"
+            } else {
+                title = URL(string: entry.finalURL)?.host()?.replacingOccurrences(of: "www.", with: "") ?? entry.originalInput
+            }
+            let weight = Frecency.weight(at: entry.timestamp, halfLife: Frecency.pickHalfLife)
+            return PalettePick(
+                input: query.text,
+                target: PalettePick.target(forURL: entry.finalURL),
+                url: entry.finalURL,
+                title: title,
+                uses: Double(max(entry.visitCount ?? 1, 1)) * weight,
+                lastUsedAt: entry.timestamp
+            )
+        }
+        guard !picks.isEmpty else { return }
+
+        changePalettePicks { database in
+            try database.transaction {
+                for pick in picks {
+                    try database.run("""
+                        INSERT INTO palette_picks (input, target, url, title, uses, last_used_at)
+                        VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+                        ON CONFLICT (input, target) DO UPDATE SET
+                            uses = uses + excluded.uses,
+                            last_used_at = MAX(last_used_at, excluded.last_used_at)
+                        """, pick.input, pick.target, pick.url, pick.title, pick.uses, pick.lastUsedAt)
+                }
+            }
+            logInfo(.history, "Imported \(picks.count) typed history entries as palette picks")
         }
     }
 
@@ -343,6 +508,27 @@ final class HistoryManager: ObservableObject {
         END;
         """
 
+    /// Version 2: each page's host and frecency, for the command palette
+    /// (the host indexed, for the sites typed text starts), and what was
+    /// picked in the palette for what was typed. Filled in for the pages
+    /// already there by `fillInHostsAndFrecency`.
+    private nonisolated static let schemaVersion2 = """
+        ALTER TABLE pages ADD COLUMN host TEXT NOT NULL DEFAULT '';
+        ALTER TABLE pages ADD COLUMN frecency REAL NOT NULL DEFAULT 0;
+        CREATE INDEX pages_by_host ON pages (host);
+
+        CREATE TABLE palette_picks (
+            id INTEGER PRIMARY KEY,
+            input TEXT NOT NULL,
+            target TEXT NOT NULL,
+            url TEXT NOT NULL,
+            title TEXT NOT NULL,
+            uses REAL NOT NULL,
+            last_used_at REAL NOT NULL,
+            UNIQUE (input, target)
+        );
+        """
+
     /// Opens (or creates) the database in `directory`, bringing in what the
     /// Core Data store there had. Nil if it can't be opened: history is then
     /// off until the next launch.
@@ -354,6 +540,13 @@ final class HistoryManager: ObservableObject {
                 try database.transaction {
                     try database.execute(schema)
                     try database.setUserVersion(1)
+                }
+            }
+            if try database.userVersion() < 2 {
+                try database.transaction {
+                    try database.execute(schemaVersion2)
+                    try fillInHostsAndFrecency(in: database)
+                    try database.setUserVersion(2)
                 }
             }
             importCoreDataHistory(in: directory, into: database)
@@ -395,6 +588,9 @@ final class HistoryManager: ObservableObject {
                             last_visited_at = excluded.last_visited_at
                         """)
                 }
+                try database.transaction {
+                    try fillInHostsAndFrecency(in: database)
+                }
             } catch {
                 _ = try? database.run("DETACH DATABASE legacy")
                 throw error
@@ -413,19 +609,54 @@ final class HistoryManager: ObservableObject {
         }
     }
 
+    /// Gives the pages without a frecency theirs, and their host: from
+    /// their visit count, spread evenly from their first visit to their last
+    /// (`Frecency.estimate`). Every page when version 2 is first set up, and
+    /// pages brought in from Core Data.
+    private nonisolated static func fillInHostsAndFrecency(in database: SQLiteDatabase) throws {
+        let pages = try database.query("""
+            SELECT id, url, visit_count, first_visited_at, last_visited_at FROM pages WHERE frecency = 0
+            """) { row -> (id: Int, host: String, frecency: Double)? in
+            guard let url = row.string(1) else { return nil }
+            let lastVisit = row.date(4) ?? Date()
+            return (
+                row.int(0),
+                host(of: url),
+                Frecency.estimate(visits: row.int(2), from: row.date(3) ?? lastVisit, to: lastVisit)
+            )
+        }
+        for page in pages {
+            try database.run("UPDATE pages SET host = ?, frecency = ? WHERE id = ?", page.host, page.frecency, page.id)
+        }
+        if !pages.isEmpty {
+            logInfo(.history, "Set the host and frecency of \(pages.count) history entries")
+        }
+    }
+
+    /// The host a page's address is grouped by: lowercased, without "www."
+    /// and port. Empty for an address without one.
+    private nonisolated static func host(of url: String) -> String {
+        guard var host = URL(string: url)?.host()?.lowercased() else { return "" }
+        if host.hasPrefix("www.") {
+            host.removeFirst(4)
+        }
+        return host
+    }
+
     /// One statement: a new address is inserted, a known one counted again.
     private nonisolated static func recordVisit(url: String, title: String, in database: SQLiteDatabase) -> HistoryEntryData? {
         let now = Date()
         do {
             let visitCount = try database.query("""
-                INSERT INTO pages (url, title, visit_count, first_visited_at, last_visited_at)
-                VALUES (?1, ?2, 1, ?3, ?3)
+                INSERT INTO pages (url, title, visit_count, first_visited_at, last_visited_at, host, frecency)
+                VALUES (?1, ?2, 1, ?3, ?3, ?4, ?5)
                 ON CONFLICT (url) DO UPDATE SET
                     title = excluded.title,
                     visit_count = visit_count + 1,
-                    last_visited_at = excluded.last_visited_at
+                    last_visited_at = excluded.last_visited_at,
+                    frecency = frecency + excluded.frecency
                 RETURNING visit_count
-                """, url, title, now) { $0.int(0) }.first ?? 1
+                """, url, title, now, host(of: url), Frecency.weight(at: now, halfLife: Frecency.visitHalfLife)) { $0.int(0) }.first ?? 1
 
             return HistoryEntryData(
                 id: HistoryEntryData.stableID(for: url),
@@ -441,7 +672,7 @@ final class HistoryManager: ObservableObject {
     }
 
     private enum SearchOrder: String {
-        /// The palette's suggestions
+        /// A site shortcut's earlier searches
         case mostVisited = "visit_count DESC, last_visited_at DESC"
         /// The History list
         case newest = "last_visited_at DESC"
@@ -480,6 +711,114 @@ final class HistoryManager: ObservableObject {
         "\"" + text.replacingOccurrences(of: "\"", with: "\"\"") + "\""
     }
 
+    // MARK: Command Palette
+
+    /// The pages the palette ranks for the words typed, each with its
+    /// frecency now:
+    /// - for text that can start a host name (`hostPrefix`), the most used
+    ///   pages of the hosts it starts, and those hosts with their pages'
+    ///   frecency together, so "y" finds youtube.com however its visits
+    ///   are spread over its pages;
+    /// - the most used pages with the words in their title or address,
+    ///   through the trigram index (words under three characters can't be
+    ///   looked up there, and are left to the palette's matching), or, if
+    ///   every word is that short, pages with a title word or host part
+    ///   starting with the first, scanning the table.
+    private nonisolated static func paletteCandidates(words: [String], hostPrefix: String?, in database: SQLiteDatabase) -> PaletteHistory {
+        let scale = Frecency.weight(at: Date(), halfLife: Frecency.visitHalfLife)
+        var history = PaletteHistory()
+        var urls = Set<String>()
+        func add(_ entries: [HistoryEntryData]) {
+            for entry in entries where urls.insert(entry.url).inserted {
+                history.pages.append(entry)
+            }
+        }
+
+        if let hostPrefix {
+            // Every host starting with it, in the host index's order
+            let end = hostPrefix + "\u{FFFF}"
+            do {
+                history.sites = try database.query("""
+                    SELECT host, SUM(frecency) FROM pages
+                    WHERE host >= ?1 AND host < ?2
+                    GROUP BY host ORDER BY 2 DESC LIMIT ?3
+                    """, hostPrefix, end, PaletteFetch.sites) { row in
+                    row.string(0).map { PaletteHistory.Site(host: $0, frecency: row.double(1) / scale) }
+                }
+            } catch {
+                logError(.history, "Failed to fetch sites for the palette: \(error)")
+            }
+            add(fetchPaletteEntries("""
+                SELECT url, title, last_visited_at, visit_count, frecency FROM pages
+                WHERE host >= ?1 AND host < ?2
+                ORDER BY frecency DESC LIMIT ?3
+                """, [hostPrefix, end, PaletteFetch.hostPages], scale: scale, in: database))
+        }
+
+        let indexedWords = words.filter { $0.unicodeScalars.count >= 3 }
+        if !indexedWords.isEmpty {
+            add(fetchPaletteEntries("""
+                SELECT pages.url, pages.title, last_visited_at, visit_count, frecency
+                FROM pages_search JOIN pages ON pages.id = pages_search.rowid
+                WHERE pages_search MATCH ?
+                ORDER BY frecency DESC LIMIT ?
+                """, [indexedWords.map(ftsPhrase).joined(separator: " AND "), PaletteFetch.textPages], scale: scale, in: database))
+        } else if let first = words.first {
+            let escaped = likeEscaped(first)
+            add(fetchPaletteEntries("""
+                SELECT url, title, last_visited_at, visit_count, frecency FROM pages
+                WHERE title LIKE ?1 ESCAPE '\\' OR title LIKE ?2 ESCAPE '\\' OR host LIKE ?3 ESCAPE '\\'
+                ORDER BY frecency DESC LIMIT ?4
+                """, [escaped + "%", "% " + escaped + "%", "%." + escaped + "%", PaletteFetch.textPages], scale: scale, in: database))
+        }
+        return history
+    }
+
+    /// How many of each the palette is given to rank
+    private nonisolated enum PaletteFetch {
+        static let sites = 3
+        static let hostPages = 20
+        static let textPages = 40
+    }
+
+    /// Runs a query selecting url, title, last_visited_at, visit_count and
+    /// frecency, the frecency divided by `scale` for its value now.
+    private nonisolated static func fetchPaletteEntries(_ sql: String, _ values: [SQLiteValue?], scale: Double, in database: SQLiteDatabase) -> [HistoryEntryData] {
+        do {
+            return try database.query(sql, values) { row in
+                HistoryEntryData(row: row).map { entry in
+                    var entry = entry
+                    entry.frecency = row.double(4) / scale
+                    return entry
+                }
+            }
+        } catch {
+            logError(.history, "Failed to fetch history for the palette: \(error)")
+            return []
+        }
+    }
+
+    private nonisolated static func fetchPalettePicks(in database: SQLiteDatabase) -> [PalettePick] {
+        do {
+            return try database.query("""
+                SELECT input, target, url, title, uses, last_used_at FROM palette_picks
+                """) { row in
+                guard let input = row.string(0), let target = row.string(1), let url = row.string(2) else { return nil }
+                return PalettePick(
+                    input: input,
+                    target: target,
+                    url: url,
+                    title: row.string(3) ?? "",
+                    uses: row.double(4),
+                    lastUsedAt: row.date(5) ?? Date()
+                )
+            }
+        } catch {
+            logError(.history, "Failed to fetch palette picks: \(error)")
+            return []
+        }
+    }
+
     private nonisolated static func fetchRecentEntries(in database: SQLiteDatabase) -> [HistoryEntryData] {
         fetchEntries("""
             SELECT url, title, last_visited_at, visit_count FROM pages
@@ -508,6 +847,7 @@ final class HistoryManager: ObservableObject {
     private nonisolated static func deleteAllHistory(in database: SQLiteDatabase) {
         do {
             let deleted = try database.run("DELETE FROM pages")
+            try database.run("DELETE FROM palette_picks")
             try database.execute("PRAGMA incremental_vacuum")
             logInfo(.history, "Cleared \(deleted) history entries")
         } catch {
@@ -548,6 +888,27 @@ final class HistoryManager: ObservableObject {
                     self.changes.send(.reloaded)
                 }
             }
+        }
+        changePalettePicks { database in
+            try Self.removeExpiredPalettePicks(before: cutoffDate, in: database)
+        }
+    }
+
+    /// Removes the picks last made before `cutoffDate`, as history goes with
+    /// it, and those worn down to almost nothing; then the least used over
+    /// the limit.
+    private nonisolated static func removeExpiredPalettePicks(before cutoffDate: Date?, in database: SQLiteDatabase) throws {
+        try database.transaction {
+            if let cutoffDate {
+                try database.run("DELETE FROM palette_picks WHERE last_used_at < ?", cutoffDate)
+            }
+            let leastUses = PalettePick.leastUses * Frecency.weight(at: Date(), halfLife: Frecency.pickHalfLife)
+            try database.run("DELETE FROM palette_picks WHERE uses < ?", leastUses)
+            try database.run("""
+                DELETE FROM palette_picks WHERE id IN (
+                    SELECT id FROM palette_picks ORDER BY uses DESC LIMIT -1 OFFSET ?
+                )
+                """, PalettePick.limit)
         }
     }
 
@@ -682,6 +1043,9 @@ nonisolated struct HistoryEntryData: Identifiable, Equatable, Sendable {
     let title: String
     let visitedAt: Date
     let visitCount: Int
+    /// Its visits, each counting half as much a month on, as of when it was
+    /// read: only for the command palette's (see `Frecency`), 0 otherwise.
+    var frecency: Double = 0
 
     init(id: UUID = UUID(), url: String, title: String, visitedAt: Date, visitCount: Int) {
         self.id = id
@@ -717,4 +1081,96 @@ nonisolated extension HistoryEntryData {
             visitCount: row.int(3)
         )
     }
+}
+
+// MARK: - Frecency
+
+/// How much something's been used lately: each use counts 1 when it
+/// happens and half as much every half-life after.
+///
+/// Stored as each use's weight, `2^(time since epoch / half-life)`, added
+/// up: a new use adds its weight, the sum orders and adds up in plain SQL
+/// (no logarithms needed), and its value at a given time is the sum divided
+/// by that time's weight. With a month's half-life the weights stay far from
+/// overflowing for 80 years.
+nonisolated enum Frecency {
+    /// 2026-01-01 00:00 UTC
+    static let epoch = Date(timeIntervalSinceReferenceDate: 788_918_400)
+    /// Visits to a page
+    static let visitHalfLife: TimeInterval = 30 * 24 * 60 * 60
+    /// The palette's picks (`PalettePick`)
+    static let pickHalfLife: TimeInterval = 60 * 24 * 60 * 60
+
+    /// What a use at `date` adds.
+    static func weight(at date: Date, halfLife: TimeInterval) -> Double {
+        pow(2, date.timeIntervalSince(epoch) / halfLife)
+    }
+
+    /// A page's frecency from its visit count alone, the visits spread evenly
+    /// from the first to the last, for pages from before it was kept.
+    static func estimate(visits: Int, from firstVisit: Date, to lastVisit: Date) -> Double {
+        let visits = Double(max(visits, 1))
+        let last = weight(at: lastVisit, halfLife: visitHalfLife)
+        let span = lastVisit.timeIntervalSince(firstVisit)
+        guard visits > 1, span > 0 else { return visits * last }
+        // The visits after the first, on average worth this much of the last
+        let halfLives = span / visitHalfLife
+        let averageWorth = (1 - pow(2, -halfLives)) / (halfLives * M_LN2)
+        return last * (1 + (visits - 1) * averageWorth)
+    }
+}
+
+// MARK: - Palette Picks
+
+/// Something picked in the command palette with text typed: which row
+/// (`target`), for what (`input`, `FuzzySearch.Query.text`), and how much
+/// lately (`uses`, see `Frecency`). The palette ranks a target higher for
+/// that text and what starts it; kept in the profile's history database.
+nonisolated struct PalettePick: Sendable, Equatable {
+    let input: String
+    /// `target(forURL:)` or `target(forSavedTab:)`
+    let target: String
+    /// Where it leads, and what it's called, for a target the palette has
+    /// no other row for (an earlier search, say)
+    var url: String
+    var title: String
+    /// Its uses' weights added up (see `Frecency`)
+    var uses: Double
+    var lastUsedAt: Date
+
+    /// Picks worn down to fewer uses than this are removed
+    static let leastUses = 0.05
+    /// The most kept; the least used beyond it are removed
+    static let limit = 1_000
+
+    /// Its uses now, each counting less as it ages.
+    func uses(at date: Date) -> Double {
+        uses / Frecency.weight(at: date, halfLife: Frecency.pickHalfLife)
+    }
+
+    /// An address, without scheme and "www." (`URLUtilities.cleanURL`),
+    /// lowercased: what rows leading to the same page share.
+    static func target(forURL url: String) -> String {
+        URLUtilities.cleanURL(url).lowercased()
+    }
+
+    /// A saved tab or pinned site, wherever it leads.
+    static func target(forSavedTab id: UUID) -> String {
+        "tab:" + id.uuidString
+    }
+}
+
+/// What the command palette ranks from a profile's history for what's
+/// typed (`HistoryManager.paletteCandidates(for:)`).
+nonisolated struct PaletteHistory: Sendable {
+    /// A host the text starts, with its pages' frecency together.
+    struct Site: Sendable {
+        let host: String
+        let frecency: Double
+    }
+
+    /// Pages matching the text, with their frecency
+    var pages: [HistoryEntryData] = []
+    /// For text that can start a host name, the hosts it starts, most used first
+    var sites: [Site] = []
 }

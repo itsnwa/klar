@@ -103,7 +103,6 @@ class TabManager: ObservableObject {
     private var sidebarMappedTabIds: Set<UUID> = []
     
     // Delegate to specialized managers
-    private let typedHistoryManager = TypedHistoryManager.shared
     private lazy var suspensionManager = TabSuspensionManager(tabManager: self)
 
     // Toast manager for notifications
@@ -979,7 +978,6 @@ class TabManager: ObservableObject {
         let trimmedURL = url.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedURL.isEmpty else { return }
         
-        let originalInput = trimmedURL
         let formattedURL = URLUtilities.formatURLForNavigation(trimmedURL)
         
         // An empty pane's page opens in a new tab too, which takes the
@@ -988,9 +986,6 @@ class TabManager: ObservableObject {
         let emptyPane = activeTab.flatMap { isEmptyPane($0) ? $0.id : nil }
         if isNewTabMode || emptyPane != nil {
             let isPrivate = isNewTabMode && isNewTabPrivate
-            if !isPrivate {
-                typedHistoryManager.addTypedEntry(originalInput: originalInput, finalURL: formattedURL)
-            }
             let newTabID = createNewTab(url: formattedURL, isPrivate: isPrivate)
             if let emptyPane, splitViews.contains(emptyPane) {
                 fill(emptyPane: emptyPane, with: newTabID)
@@ -1178,39 +1173,42 @@ class TabManager: ObservableObject {
     
     // MARK: - History and Suggestions
     
-    /// The command palette's suggestions: what was typed into new tabs in
-    /// new-tab mode, browsing history (searched off the main thread) otherwise.
+    /// What the command palette ranks from the history of the space the
+    /// window shows, searched off the main thread.
     @MainActor
-    func getURLSuggestions(for searchText: String, limit: Int = 8) async -> [HistoryEntryData] {
-        if isNewTabMode {
-            return typedHistoryManager.getTypedSuggestions(for: searchText, limit: limit)
-        } else {
-            return await activeHistory.getURLSuggestions(for: searchText, limit: limit)
-        }
-    }
-    
-    /// A site shortcut's earlier searches: in what was typed into new tabs
-    /// in new-tab mode (all of it, a hundred entries at most), browsing
-    /// history otherwise, with the words in the query
-    /// (`HistoryManager.siteSearches`).
-    @MainActor
-    func getSiteSearchSuggestions(prefix: String, words: [String], limit: Int) async -> [HistoryEntryData] {
-        if isNewTabMode {
-            return typedHistoryManager.getTypedSuggestions(for: prefix, limit: limit)
-        } else {
-            return await activeHistory.siteSearches(prefix: prefix, words: words, limit: limit)
-        }
+    func paletteHistory(for query: FuzzySearch.Query) async -> PaletteHistory {
+        await activeHistory.paletteCandidates(for: query)
     }
 
-    /// Removes the entry right away, so the palette's refresh that follows
-    /// no longer finds it.
+    /// What was picked in the palette for what was typed, in the history of
+    /// the space the window shows.
+    @MainActor
+    var palettePicks: [PalettePick] {
+        activeHistory.palettePicks
+    }
+
+    /// Remembers a row picked in the palette for what was typed
+    /// (`HistoryManager.recordPalettePick`), unless it's for private
+    /// browsing: a new private tab, or the private tab on screen.
+    @MainActor
+    func recordPalettePick(input: String, target: String, url: String, title: String) {
+        let isPrivate = isNewTabMode ? isNewTabPrivate : activeTab?.isPrivate == true
+        guard !isPrivate else { return }
+        activeHistory.recordPalettePick(input: input, target: target, url: url, title: title)
+    }
+
+    /// A site shortcut's earlier searches in browsing history, with the
+    /// words in the query (`HistoryManager.siteSearches`).
+    @MainActor
+    func getSiteSearchSuggestions(prefix: String, words: [String], limit: Int) async -> [HistoryEntryData] {
+        await activeHistory.siteSearches(prefix: prefix, words: words, limit: limit)
+    }
+
+    /// Removes the entry, and the palette's picks of it, right away, so the
+    /// palette's refresh that follows no longer finds it.
     @MainActor
     func deleteHistoryEntry(_ entry: HistoryEntryData) {
-        if isNewTabMode {
-            typedHistoryManager.removeEntry(entry)
-        } else {
-            activeHistory.removeEntry(entry)
-        }
+        activeHistory.removeEntry(entry)
     }
     
     /// The history of the space the window shows

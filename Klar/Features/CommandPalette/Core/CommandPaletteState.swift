@@ -22,184 +22,6 @@ struct SectionInfo {
     let count: Int
 }
 
-// MARK: - Palette Tabs
-
-/// A tab as the palette lists it — an open tab or an unloaded saved tab —
-/// as a plain value holding what its row shows.
-nonisolated struct PaletteTab: Identifiable, Equatable {
-    /// The browser tab's ID, or the saved tab's for an unloaded saved tab.
-    let id: UUID
-    let url: String
-    /// A saved tab's display title (its custom title, if it has one).
-    let title: String
-    /// The URL without scheme and "www.".
-    let displayURL: String
-    /// A saved tab's folder path, e.g. "News / Tech".
-    let breadcrumb: String?
-    let isSaved: Bool
-}
-
-/// A palette tab plus what searching and ordering it needs.
-struct IndexedPaletteTab {
-    let tab: PaletteTab
-    let searchKey: FuzzySearch.Candidate
-    /// The "/"-separated folder path searches match.
-    let folderPath: String?
-    /// An open tab, as opposed to an unloaded saved tab.
-    let isOpen: Bool
-    let createdAt: Date
-    /// When an unloaded saved tab was last active; open tabs' is read live.
-    let savedLastActiveAt: Date?
-}
-
-/// A Reading List item prepared for searching.
-nonisolated struct IndexedReadingListItem {
-    let item: ReadingListItem
-    let cleanedURL: String
-    let searchKey: FuzzySearch.Candidate
-}
-
-// MARK: - Combined Search Results
-nonisolated enum SearchResult: Identifiable, Equatable {
-    case tab(PaletteTab, score: Double)
-    case history(HistoryEntryData, score: Double)
-    case readingList(ReadingListItem, score: Double)
-    /// A popular site not in history yet, by host (see `PopularSites`).
-    case site(String)
-
-    var id: String {
-        switch self {
-        case .tab(let tab, _):
-            return "tab-\(tab.id.uuidString)"
-        case .history(let entry, _):
-            return "history-\(entry.id.uuidString)"
-        case .readingList(let item, _):
-            return "readinglist-\(item.id.uuidString)"
-        case .site(let host):
-            return "site-\(host)"
-        }
-    }
-
-    var score: Double {
-        switch self {
-        case .tab(_, let score), .history(_, let score), .readingList(_, let score):
-            return score
-        case .site:
-            // Placed by `rank`, not by score.
-            return 0
-        }
-    }
-
-    var url: String {
-        switch self {
-        case .tab(let tab, _):
-            return tab.url
-        case .history(let entry, _):
-            return entry.url
-        case .readingList(let item, _):
-            return item.url
-        case .site(let host):
-            return "https://\(host)"
-        }
-    }
-
-    static func == (lhs: SearchResult, rhs: SearchResult) -> Bool {
-        lhs.id == rhs.id
-    }
-}
-
-// MARK: - Search Ranking
-
-/// Ranks a query's matches among tabs, history and Reading List items.
-/// Pure, so it runs off the main thread.
-nonisolated enum CommandPaletteSearch {
-    /// Calculate combined score based on search relevance and visit frequency
-    static func combinedScore(fuzzyScore: Double, visitCount: Int) -> Double {
-        // Normalize visit count using logarithmic scale to prevent dominance
-        // Most sites have visit counts from 1-100, some popular ones go to 1000+
-        let normalizedVisitCount = visitCount > 0 ? log(Double(visitCount) + 1) / log(1001) : 0
-
-        // Weighted combination: 70% search relevance, 30% visit frequency
-        return 0.7 * fuzzyScore + 0.3 * normalizedVisitCount
-    }
-
-    /// The top `limit` results, best first; nil if the task was cancelled.
-    /// `tabs` come in recency order, which ties keep. A popular `site` the
-    /// typed text is the start of leads them, as a visited site would (see
-    /// `placeSite`).
-    static func rank(
-        query: FuzzySearch.Query,
-        tabs: [IndexedPaletteTab],
-        history: [HistoryEntryData],
-        readingList: [IndexedReadingListItem],
-        site: (host: String, prefix: String)?,
-        limit: Int
-    ) -> [SearchResult]? {
-        var scoredResults: [SearchResult] = []
-        var seenURLs: Set<String> = []
-
-        // Process tabs first (they take priority over history for same URLs)
-        for (index, entry) in tabs.enumerated() {
-            if index % 64 == 0 && Task.isCancelled { return nil }
-            guard let fuzzyScore = FuzzySearch.score(query, entry.searchKey) else { continue }
-            // For tabs, we don't have visit count, so use a baseline score
-            scoredResults.append(.tab(entry.tab, score: combinedScore(fuzzyScore: fuzzyScore, visitCount: 1)))
-            // Normalize URL for deduplication to prevent duplicates like finn.no and https://finn.no
-            seenURLs.insert(entry.tab.displayURL)
-        }
-
-        // History items come already filtered by the store; they get a high
-        // base relevance and are ranked by visit count (skip duplicates).
-        for historyItem in history {
-            let normalizedURL = URLUtilities.cleanURL(historyItem.url)
-            guard !seenURLs.contains(normalizedURL) else { continue }
-            scoredResults.append(.history(historyItem, score: combinedScore(fuzzyScore: 0.8, visitCount: historyItem.visitCount)))
-            seenURLs.insert(normalizedURL)
-        }
-
-        // Process Safari Reading List items (skip duplicates).
-        // Apply a small score penalty so they consistently rank below open/saved
-        // tabs of similar fuzzy relevance — tabs are usually what the user wants.
-        for (index, entry) in readingList.enumerated() {
-            if index % 64 == 0 && Task.isCancelled { return nil }
-            guard !seenURLs.contains(entry.cleanedURL),
-                  let fuzzyScore = FuzzySearch.score(query, entry.searchKey) else { continue }
-            let baseScore = combinedScore(fuzzyScore: fuzzyScore, visitCount: 1)
-            scoredResults.append(.readingList(entry.item, score: baseScore * 0.7))
-            seenURLs.insert(entry.cleanedURL)
-        }
-
-        // Sort by combined score (highest first), ties in the order above, and limit results
-        let order = scoredResults.indices.sorted { lhs, rhs in
-            let lhsScore = scoredResults[lhs].score
-            let rhsScore = scoredResults[rhs].score
-            return lhsScore != rhsScore ? lhsScore > rhsScore : lhs < rhs
-        }
-        var results = order.prefix(limit).map { scoredResults[$0] }
-        if let site = site {
-            placeSite(site, in: &results, seenURLs: seenURLs)
-            results = Array(results.prefix(limit))
-        }
-        return results
-    }
-
-    /// Puts the site first, unless it's already there as the user's own tab
-    /// or history entry for its front page, or is all that's typed (the
-    /// Navigate row opens it). The top result goes before it if it's the
-    /// user's own for a host that starts with the typed text too.
-    private static func placeSite(_ site: (host: String, prefix: String), in results: inout [SearchResult], seenURLs: Set<String>) {
-        guard site.host != site.prefix, !seenURLs.contains(site.host) else { return }
-        let index = results.first.map { host(of: $0.url).hasPrefix(site.prefix) ? 1 : 0 } ?? 0
-        results.insert(.site(site.host), at: index)
-    }
-
-    /// The URL's host, without scheme and "www.".
-    private static func host(of url: String) -> String {
-        let cleaned = URLUtilities.cleanURL(url).lowercased()
-        return String(cleaned.prefix { $0 != "/" && $0 != ":" && $0 != "?" && $0 != "#" })
-    }
-}
-
 /// Manages the state and business logic for the command palette.
 ///
 /// One instance lives as long as the window (ContentView holds it), so the
@@ -226,8 +48,10 @@ class CommandPaletteState: ObservableObject {
     /// it shows the site's icon.
     @Published var directURLIsPopularSite = false
     
-    // Combined search results (tabs + history with unified scoring)
+    /// What matches the text, best first (`CommandPaletteSearch`)
     @Published var combinedSearchResults: [SearchResult] = []
+    /// The first result is the top hit (`CommandPaletteSearch.Ranking`)
+    @Published private(set) var searchHasTopHit = false
     
     /// The update ready to install as the palette opened (`AppUpdater`),
     /// for the Restart to Update row. Taken then, so the rows don't change
@@ -524,6 +348,7 @@ class CommandPaletteState: ObservableObject {
 
         let structure = sidebarManager?.sidebarStructure
         let browserToSidebar = sidebarManager?.browserToSidebarTabMapping ?? [:]
+        let pinnedIDs = Set(structure?.pinnedItems ?? [])
 
         // Folder paths like "News/Tech", built once per folder.
         var folderPaths: [UUID: String] = [:]
@@ -547,12 +372,15 @@ class CommandPaletteState: ObservableObject {
             return path.isEmpty ? nil : path
         }
 
-        func makeEntry(id: UUID, url: String, title: String, folderPath: String?, isSaved: Bool, isOpen: Bool, createdAt: Date, savedLastActiveAt: Date?) -> IndexedPaletteTab {
+        /// `savedTabID`: the saved tab or pinned site it is or was loaded from
+        func makeEntry(id: UUID, url: String, title: String, folderPath: String?, savedTabID: UUID?, isOpen: Bool, createdAt: Date, savedLastActiveAt: Date?) -> IndexedPaletteTab {
+            let kind: PaletteTabKind = savedTabID.map { pinnedIDs.contains($0) ? .pinned : .saved } ?? .open
             if let previous = previousEntries[id],
                previous.tab.url == url,
                previous.tab.title == title,
                previous.folderPath == folderPath,
-               previous.tab.isSaved == isSaved {
+               previous.tab.kind == kind,
+               previous.tab.savedTabID == savedTabID {
                 return IndexedPaletteTab(
                     tab: previous.tab,
                     searchKey: previous.searchKey,
@@ -569,7 +397,8 @@ class CommandPaletteState: ObservableObject {
                 title: title,
                 displayURL: URLUtilities.cleanURL(url),
                 breadcrumb: breadcrumb?.isEmpty == false ? breadcrumb : nil,
-                isSaved: isSaved
+                kind: kind,
+                savedTabID: savedTabID
             )
             return IndexedPaletteTab(
                 tab: tab,
@@ -588,13 +417,14 @@ class CommandPaletteState: ObservableObject {
         // Open tabs, saved or not: a saved tab's page maps to it. Not a
         // locked private tab: nothing of it shows (PrivateTabLock)
         for browserTab in tabManager.tabs where !browserTab.isEmpty && !browserTab.isLocked {
-            let sidebarTab = browserToSidebar[browserTab.id].flatMap { structure?.tabs[$0] }
+            let sidebarTabID = browserToSidebar[browserTab.id]
+            let sidebarTab = sidebarTabID.flatMap { structure?.tabs[$0] }
             entries.append(makeEntry(
                 id: browserTab.id,
                 url: browserTab.url,
                 title: sidebarTab?.displayTitle ?? browserTab.title, // Custom title if it exists
                 folderPath: folderPath(of: sidebarTab?.parentID),
-                isSaved: sidebarTab != nil,
+                savedTabID: sidebarTab != nil ? sidebarTabID : nil,
                 isOpen: true,
                 createdAt: browserTab.createdAt,
                 savedLastActiveAt: nil
@@ -613,7 +443,7 @@ class CommandPaletteState: ObservableObject {
                         url: sidebarTab.url,
                         title: sidebarTab.displayTitle,
                         folderPath: folderPath(of: sidebarTab.parentID),
-                        isSaved: true,
+                        savedTabID: sidebarTabID,
                         isOpen: false,
                         createdAt: sidebarTab.createdAt,
                         savedLastActiveAt: sidebarTab.lastActiveAt
@@ -643,7 +473,8 @@ class CommandPaletteState: ObservableObject {
     /// Orders tabs the way the palette lists them with nothing typed: the
     /// active tab first, then by when each was last active, then by position
     /// in the sidebar's tab history, then newest first. The keys are looked
-    /// up once per tab rather than in every comparison.
+    /// up once per tab rather than in every comparison; when each was last
+    /// active is kept with it, for ranking it when something's typed.
     private func rankTabs(_ entries: [IndexedPaletteTab], tabManager: TabManager) -> [IndexedPaletteTab] {
         struct RankedTab {
             let entry: IndexedPaletteTab
@@ -714,10 +545,15 @@ class CommandPaletteState: ObservableObject {
 
         var result: [IndexedPaletteTab] = []
         result.reserveCapacity(entries.count)
-        if let activeEntry = activeEntry {
+        if var activeEntry = activeEntry {
+            activeEntry.lastActiveAt = Date()
             result.append(activeEntry)
         }
-        result.append(contentsOf: rankedTabs.map { $0.entry })
+        for ranked in rankedTabs {
+            var entry = ranked.entry
+            entry.lastActiveAt = ranked.lastActive
+            result.append(entry)
+        }
         return result
     }
 
@@ -727,7 +563,7 @@ class CommandPaletteState: ObservableObject {
         readingListIndex = SafariReadingListManager.shared.items.map { item in
             IndexedReadingListItem(
                 item: item,
-                cleanedURL: URLUtilities.cleanURL(item.url),
+                key: PalettePick.target(forURL: item.url),
                 searchKey: FuzzySearch.Candidate(displayTitle: item.title, url: item.url, breadcrumb: nil)
             )
         }
@@ -741,6 +577,7 @@ class CommandPaletteState: ObservableObject {
         // In prefix mode, don't show any tabs
         filteredTabs = isInPrefixMode ? [] : indexedTabs.prefix(visibleItemLimit).map { $0.tab }
         combinedSearchResults = []
+        searchHasTopHit = false
         urlSuggestions = []
         directURLSuggestion = nil
         searchEngineSuggestions = []
@@ -751,6 +588,7 @@ class CommandPaletteState: ObservableObject {
         displayedQuery = ""
         filteredTabs = []
         combinedSearchResults = []
+        searchHasTopHit = false
         urlSuggestions = []
         directURLSuggestion = nil
         searchEngineSuggestions = []
@@ -848,9 +686,10 @@ class CommandPaletteState: ObservableObject {
         pendingQuery = nil
     }
 
-    /// Searches tabs, history and the Reading List for `query` and shows the
-    /// results with the Navigate and search-engine rows. Returns false if
-    /// cancelled by a newer query.
+    /// Searches tabs, history, popular sites, the Reading List and earlier
+    /// picks for `query` (`CommandPaletteSearch`) and shows the results with
+    /// the Navigate and search-engine rows. Returns false if cancelled by a
+    /// newer query.
     private func search(for query: String, limit: Int) async -> Bool {
         let directURL = makeDirectURLSuggestion(for: query)
         // If we have a direct URL (including deep links), don't show search suggestions
@@ -858,16 +697,40 @@ class CommandPaletteState: ObservableObject {
             fetchGoogleSuggestions(for: query)
         }
 
-        let history = await historySuggestions { await $0.getURLSuggestions(for: query) }
-        guard !Task.isCancelled, let fuzzyQuery = FuzzySearch.Query(query) else { return false }
+        // Nil for text with no words to match (a scheme alone): only the
+        // Navigate and search rows then
+        let fuzzyQuery = FuzzySearch.Query(query)
+        let history = await historySuggestions(or: PaletteHistory()) { tabManager in
+            guard let fuzzyQuery else { return PaletteHistory() }
+            return await tabManager.paletteHistory(for: fuzzyQuery)
+        }
+        guard !Task.isCancelled else { return false }
 
         refreshReadingListIndexIfNeeded()
-        let tabs = indexedTabs
-        let readingList = readingListIndex
-        let ranking = Task.detached(priority: .userInitiated) { () -> (results: [SearchResult], siteIsTyped: Bool)? in
+        var activeTabIDs = Set<UUID>()
+        if let activeTabID = tabManager?.activeTabId {
+            activeTabIDs.insert(activeTabID)
+            if let savedTabID = tabManager?.sidebarManager?.browserToSidebarTabMapping[activeTabID] {
+                activeTabIDs.insert(savedTabID)
+            }
+        }
+        let sources = CommandPaletteSearch.Sources(
+            tabs: indexedTabs,
+            history: history,
+            readingList: readingListIndex,
+            popularSite: nil,
+            picks: tabManager?.palettePicks ?? [],
+            activeTabIDs: activeTabIDs,
+            now: Date()
+        )
+        let ranking = Task.detached(priority: .userInitiated) { () -> (ranking: CommandPaletteSearch.Ranking, siteIsTyped: Bool)? in
             let site = PopularSites.site(matching: query)
-            guard let results = CommandPaletteSearch.rank(query: fuzzyQuery, tabs: tabs, history: history, readingList: readingList, site: site, limit: limit) else { return nil }
-            return (results, site.map { $0.host == $0.prefix } ?? false)
+            let siteIsTyped = site.map { $0.host == $0.prefix } ?? false
+            guard let fuzzyQuery else { return (.empty, siteIsTyped) }
+            var sources = sources
+            // All of the site typed is the Navigate row's
+            sources.popularSite = siteIsTyped ? nil : site?.host
+            return CommandPaletteSearch.rank(fuzzyQuery, in: sources, limit: limit).map { ($0, siteIsTyped) }
         }
         let ranked = await withTaskCancellationHandler {
             await ranking.value
@@ -878,7 +741,8 @@ class CommandPaletteState: ObservableObject {
 
         pendingQuery = nil
         displayedQuery = query
-        combinedSearchResults = ranked.results
+        combinedSearchResults = ranked.ranking.results
+        searchHasTopHit = ranked.ranking.hasTopHit
         directURLSuggestion = directURL
         directURLIsPopularSite = directURL != nil && ranked.siteIsTyped
         searchEngineSuggestions = directURL == nil
@@ -906,6 +770,7 @@ class CommandPaletteState: ObservableObject {
         urlSuggestions = Array(deduplicateURLSuggestions(history).prefix(limit))
         filteredTabs = []
         combinedSearchResults = []
+        searchHasTopHit = false
         directURLSuggestion = nil
         searchEngineSuggestions = []
         clearGoogleSuggestionsIfNeeded(for: query, hasDirectURL: false)
@@ -920,7 +785,7 @@ class CommandPaletteState: ObservableObject {
         // The site's search pages with these words in them, then those
         // whose words read back from the address contain the query
         let words = query.split(whereSeparator: \.isWhitespace).map(String.init)
-        let entries = await historySuggestions {
+        let entries = await historySuggestions(or: []) {
             await $0.getSiteSearchSuggestions(prefix: shortcut.searchPrefix, words: words, limit: 200)
         }
         var seen = Set<String>()
@@ -933,12 +798,13 @@ class CommandPaletteState: ObservableObject {
         return Array(searches.prefix(limit))
     }
 
-    /// What `fetch` finds: typed-in history in new-tab mode, browsing
-    /// history otherwise. Browsing history is read on the queue its writes
-    /// and maintenance use; if that's busy (the one-time cleanup after an
-    /// update, say), the results go ahead without it rather than wait.
-    private func historySuggestions(_ fetch: @escaping @MainActor (TabManager) async -> [HistoryEntryData]) async -> [HistoryEntryData] {
-        guard let tabManager = tabManager else { return [] }
+    /// What `fetch` finds in browsing history, which is read on the queue
+    /// its writes and maintenance use; if that's busy (the one-time cleanup
+    /// after an update, say), the results go ahead with `fallback` rather
+    /// than wait. Earlier picks are kept in memory, so what was picked for
+    /// the text comes first either way.
+    private func historySuggestions<Value: Sendable>(or fallback: Value, _ fetch: @escaping @MainActor (TabManager) async -> Value) async -> Value {
+        guard let tabManager = tabManager else { return fallback }
         let maxWait = Self.historyWaitNanoseconds
         // Unstructured tasks, so a late fetch is left to finish on its own
         // instead of being waited for (a task group waits for every child).
@@ -950,7 +816,7 @@ class CommandPaletteState: ObservableObject {
             }
             Task {
                 try? await Task.sleep(nanoseconds: maxWait)
-                answer.resume(returning: [])
+                answer.resume(returning: fallback)
             }
         }
     }
@@ -969,6 +835,7 @@ class CommandPaletteState: ObservableObject {
             : []
         filteredTabs = []
         combinedSearchResults = []
+        searchHasTopHit = false
         urlSuggestions = []
         googleSuggestions = []
     }
@@ -1469,6 +1336,7 @@ class CommandPaletteState: ObservableObject {
     @discardableResult
     private func perform(_ suggestion: SuggestionType, commandPressed: Bool) -> Bool {
         guard let tabManager = tabManager else { return false }
+        recordPick(of: suggestion)
 
         switch suggestion {
         case .update:
@@ -1513,6 +1381,60 @@ class CommandPaletteState: ObservableObject {
             return false
         }
         return true
+    }
+
+    /// Remembers the row picked for the text typed, so it ranks higher for
+    /// it, and for what starts it, next time (`PalettePick`): a tab, page,
+    /// site or Reading List item, an address typed, or a search. Not for a
+    /// URL shown as the palette opened and left as it was, nor after a site
+    /// shortcut's keyword, whose rows are its earlier searches.
+    private func recordPick(of suggestion: SuggestionType) {
+        guard let tabManager, mode.isNormal, !isInPrefixMode, !hasPrefilledURL,
+              let query = FuzzySearch.Query(displayedQuery) else { return }
+
+        let target: String
+        let url: String
+        let title: String
+        switch suggestion {
+        case .searchResult(.tab(let tab, _)):
+            target = tab.savedTabID.map(PalettePick.target(forSavedTab:)) ?? PalettePick.target(forURL: tab.url)
+            url = tab.url
+            title = tab.title
+        case .searchResult(.history(let entry, _)):
+            target = PalettePick.target(forURL: entry.url)
+            url = entry.url
+            title = entry.title
+        case .searchResult(.readingList(let item, _)):
+            target = PalettePick.target(forURL: item.url)
+            url = item.url
+            title = item.title
+        case .searchResult(.site(let host, _, _)):
+            target = host
+            url = "https://\(host)"
+            title = host
+        case .directURL(let address):
+            guard !DeepLinkHandler.shared.shouldHandleAsDeepLink(address) else { return }
+            target = PalettePick.target(forURL: address)
+            url = address
+            title = URLUtilities.cleanURL(address)
+        case .googleSuggestion(let words):
+            url = getSearchURL(for: words)
+            target = PalettePick.target(forURL: url)
+            title = searchTitle(for: url) ?? words
+        case .searchEngine(let shortcut):
+            let words = SiteShortcuts.search(in: displayedQuery)?.query ?? displayedQuery
+            url = shortcut.searchURL(for: words)
+            target = PalettePick.target(forURL: url)
+            title = searchTitle(for: url) ?? words
+        default:
+            return
+        }
+        tabManager.recordPalettePick(input: query.text, target: target, url: url, title: title)
+    }
+
+    /// "cats at YouTube" for a search on a site the palette knows.
+    private func searchTitle(for url: String) -> String? {
+        SiteShortcuts.searchQuery(in: url).map { "\($0.query) at \($0.siteName)" }
     }
 
     /// Switches to a tab row's tab: an open tab directly, a saved one through

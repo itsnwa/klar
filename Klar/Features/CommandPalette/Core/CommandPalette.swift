@@ -7,8 +7,8 @@ import AppKit
 private struct PaletteListItem: Identifiable {
     struct Title {
         let text: String
-        /// False for a title under a row of its section ("Suggestions"
-        /// under the top hit).
+        /// False for a title under a row of its section ("Results" under
+        /// the top hit).
         let startsSection: Bool
     }
 
@@ -18,7 +18,6 @@ private struct PaletteListItem: Identifiable {
     let title: Title?
     let rowIndex: Int
     let suggestion: CommandPaletteState.SuggestionType
-    let isTopHit: Bool
 }
 
 /// Where the list's lines are in its visible area, for the arrow keys to
@@ -296,7 +295,7 @@ struct CommandPalette: View {
         func title(_ text: String, startsSection: Bool = true) {
             pendingTitle = PaletteListItem.Title(text: text, startsSection: startsSection)
         }
-        func row(_ index: Int, _ suggestion: CommandPaletteState.SuggestionType, id: String, isTopHit: Bool = false) {
+        func row(_ index: Int, _ suggestion: CommandPaletteState.SuggestionType, id: String) {
             // Two rows can show the same thing (a suggestion that's also
             // the text typed), but not share an ID.
             var uniqueID = id
@@ -305,7 +304,7 @@ struct CommandPalette: View {
                 copy += 1
                 uniqueID = "\(id)#\(copy)"
             }
-            items.append(PaletteListItem(id: uniqueID, title: pendingTitle, rowIndex: index, suggestion: suggestion, isTopHit: isTopHit))
+            items.append(PaletteListItem(id: uniqueID, title: pendingTitle, rowIndex: index, suggestion: suggestion))
             pendingTitle = nil
         }
 
@@ -323,17 +322,19 @@ struct CommandPalette: View {
                     row(start + offset, .tab(tab), id: "tab-\(tab.id)")
                 }
             case .urlSuggestions:
+                // After a site shortcut: its earlier searches
+                title("Earlier \(state.activeShortcut?.name ?? "") Searches")
                 for (offset, entry) in state.urlSuggestions.enumerated() {
-                    if offset == 0 {
-                        title(state.isInPrefixMode ? "Earlier \(state.activeShortcut?.name ?? "") Searches" : "Top Hit")
-                    } else if offset == 1 && !state.isInPrefixMode {
-                        title("Suggestions", startsSection: false)
-                    }
-                    row(start + offset, .urlSuggestion(entry), id: "url-\(entry.url)", isTopHit: offset == 0 && !state.isInPrefixMode)
+                    row(start + offset, .urlSuggestion(entry), id: "url-\(entry.url)")
                 }
             case .searchResults:
-                title("Results")
+                // The top hit, what Return opens, under a title of its own
                 for (offset, result) in state.combinedSearchResults.enumerated() {
+                    if offset == 0 {
+                        title(state.searchHasTopHit ? "Top Hit" : "Results")
+                    } else if offset == 1 && state.searchHasTopHit {
+                        title("Results", startsSection: false)
+                    }
                     row(start + offset, .searchResult(result), id: "search-result-\(result.id)")
                 }
             case .directURL:
@@ -393,7 +394,7 @@ struct CommandPalette: View {
                     .padding(.top, title.startsSection ? 8 : 12)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            listRow(index: item.rowIndex, suggestion: item.suggestion, isTopHit: item.isTopHit)
+            listRow(index: item.rowIndex, suggestion: item.suggestion)
                 .padding(.top, 4)
         }
         .id(item.id)
@@ -413,7 +414,7 @@ struct CommandPalette: View {
     private static let scrollMargin = (top: CGFloat(4), bottom: CGFloat(8))
 
     @ViewBuilder
-    private func listRow(index: Int, suggestion: CommandPaletteState.SuggestionType, isTopHit: Bool) -> some View {
+    private func listRow(index: Int, suggestion: CommandPaletteState.SuggestionType) -> some View {
         let isSelected = index == state.selectedTabIndex
         switch suggestion {
         case .action(let action):
@@ -458,13 +459,13 @@ struct CommandPalette: View {
                 isSelected: isSelected,
                 onTap: { activateRow(at: index) }
             ) {
-                rowContent(suggestion, isSelected: isSelected, isTopHit: isTopHit)
+                rowContent(suggestion, isSelected: isSelected)
             }
         }
     }
 
     @ViewBuilder
-    private func rowContent(_ suggestion: CommandPaletteState.SuggestionType, isSelected: Bool, isTopHit: Bool) -> some View {
+    private func rowContent(_ suggestion: CommandPaletteState.SuggestionType, isSelected: Bool) -> some View {
         switch suggestion {
         case .update(let update):
             UpdateRow(update: update, isSelected: isSelected)
@@ -475,11 +476,7 @@ struct CommandPalette: View {
                 isActive: tab.id == tabManager.activeTabId
             )
         case .urlSuggestion(let entry):
-            URLSuggestionRow(
-                suggestion: entry,
-                isSelected: isSelected,
-                isTopHit: isTopHit
-            )
+            URLSuggestionRow(suggestion: entry, isSelected: isSelected)
         case .searchResult(let result):
             switch result {
             case .tab(let tab, _):
@@ -489,13 +486,9 @@ struct CommandPalette: View {
                     isActive: tab.id == tabManager.activeTabId
                 )
             case .history(let entry, _):
-                URLSuggestionRow(
-                    suggestion: entry,
-                    isSelected: isSelected,
-                    isTopHit: false  // In combined results, no special top hit treatment
-                )
-            case .site(let host):
-                PopularSiteRow(host: host, isSelected: isSelected)
+                URLSuggestionRow(suggestion: entry, isSelected: isSelected)
+            case .site(let host, let isVisited, _):
+                PopularSiteRow(host: host, isVisited: isVisited, isSelected: isSelected)
             case .readingList(let item, _):
                 ReadingListSuggestionRow(item: item, isSelected: isSelected)
             }

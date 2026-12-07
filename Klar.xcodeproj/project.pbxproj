@@ -151,6 +151,7 @@
 		B3717DBD2DF2F60F00B5747A /* SidebarPersistenceManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3717D9C2DF2F60F00B5747A /* SidebarPersistenceManager.swift */; };
 		B3717DC12DF2F60F00B5747A /* BrowserView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3717D7F2DF2F60F00B5747A /* BrowserView.swift */; };
 		B3717DC62DF2F60F00B5747A /* CommandPaletteState.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3717D882DF2F60F00B5747A /* CommandPaletteState.swift */; };
+		6582C3FFA8D1C405D72CD923 /* CommandPaletteSearch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 98E19127DE5C735742690B75 /* CommandPaletteSearch.swift */; };
 		B3717DC72DF2F60F00B5747A /* Logger.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3717D7A2DF2F60F00B5747A /* Logger.swift */; };
 		B3717DC82DF2F60F00B5747A /* URLSuggestionRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3717D852DF2F60F00B5747A /* URLSuggestionRow.swift */; };
 		B3717DCC2DF2F60F00B5747A /* CommandPalette.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3717D872DF2F60F00B5747A /* CommandPalette.swift */; };
@@ -163,7 +164,6 @@
 		B3717DD62DF2F60F00B5747A /* ProgressBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3717D762DF2F60F00B5747A /* ProgressBar.swift */; };
 		B3717DD82DF2F60F00B5747A /* CustomTextField.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3717D822DF2F60F00B5747A /* CustomTextField.swift */; };
 		B3717DD92DF2F60F00B5747A /* SearchEngineRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3717D832DF2F60F00B5747A /* SearchEngineRow.swift */; };
-		B3717DDB2DF2F60F00B5747A /* TypedHistoryManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3717DA82DF2F60F00B5747A /* TypedHistoryManager.swift */; };
 		B3717DDF2DF2F60F00B5747A /* KeyboardHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3717D792DF2F60F00B5747A /* KeyboardHandler.swift */; };
 		B3717DE02DF2F60F00B5747A /* SidebarManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3717D9B2DF2F60F00B5747A /* SidebarManager.swift */; };
 		B3717DE22DF2F8FA00B5747A /* CustomWKUIDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3717DE12DF2F8FA00B5747A /* CustomWKUIDelegate.swift */; };
@@ -406,6 +406,7 @@
 		B3717D852DF2F60F00B5747A /* URLSuggestionRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = URLSuggestionRow.swift; sourceTree = "<group>"; };
 		B3717D872DF2F60F00B5747A /* CommandPalette.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommandPalette.swift; sourceTree = "<group>"; };
 		B3717D882DF2F60F00B5747A /* CommandPaletteState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommandPaletteState.swift; sourceTree = "<group>"; };
+		98E19127DE5C735742690B75 /* CommandPaletteSearch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommandPaletteSearch.swift; sourceTree = "<group>"; };
 		B3717D8D2DF2F60F00B5747A /* DownloadManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DownloadManager.swift; sourceTree = "<group>"; };
 		B3717D9B2DF2F60F00B5747A /* SidebarManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarManager.swift; sourceTree = "<group>"; };
 		B3717D9C2DF2F60F00B5747A /* SidebarPersistenceManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarPersistenceManager.swift; sourceTree = "<group>"; };
@@ -413,7 +414,6 @@
 		B3717DA42DF2F60F00B5747A /* SiteShortcuts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SiteShortcuts.swift; sourceTree = "<group>"; };
 		B3717DA62DF2F60F00B5747A /* TabManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TabManager.swift; sourceTree = "<group>"; };
 		38220FCECA73BA34E99D62A5 /* OpenTabStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenTabStore.swift; sourceTree = "<group>"; };
-		B3717DA82DF2F60F00B5747A /* TypedHistoryManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TypedHistoryManager.swift; sourceTree = "<group>"; };
 		B3717DA92DF2F60F00B5747A /* WebViewPoolManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebViewPoolManager.swift; sourceTree = "<group>"; };
 		B3717DB22DF2F60F00B5747A /* URLUtilities.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = URLUtilities.swift; sourceTree = "<group>"; };
 		B3717DB42DF2F60F00B5747A /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
@@ -1018,6 +1018,7 @@
 			children = (
 				B3717D872DF2F60F00B5747A /* CommandPalette.swift */,
 				B3717D882DF2F60F00B5747A /* CommandPaletteState.swift */,
+				98E19127DE5C735742690B75 /* CommandPaletteSearch.swift */,
 			);
 			path = Core;
 			sourceTree = "<group>";
@@ -1141,7 +1142,6 @@
 				B3717DA42DF2F60F00B5747A /* SiteShortcuts.swift */,
 				B3717DA62DF2F60F00B5747A /* TabManager.swift */,
 				38220FCECA73BA34E99D62A5 /* OpenTabStore.swift */,
-				B3717DA82DF2F60F00B5747A /* TypedHistoryManager.swift */,
 				B3717DA92DF2F60F00B5747A /* WebViewPoolManager.swift */,
 				1B8FF9D8A0FB91F22E8C0837 /* TabSuspensionManager.swift */,
 				B349BB902E01742D001D7C41 /* TabActivityManager.swift */,
@@ -1617,6 +1617,7 @@
 				B3717DC12DF2F60F00B5747A /* BrowserView.swift in Sources */,
 				43A9C629CF403664A7527373 /* SplitPanesView.swift in Sources */,
 				B3717DC62DF2F60F00B5747A /* CommandPaletteState.swift in Sources */,
+				6582C3FFA8D1C405D72CD923 /* CommandPaletteSearch.swift in Sources */,
 				B3717DC72DF2F60F00B5747A /* Logger.swift in Sources */,
 				60E6F3BA86991466944DB09F /* ExtensionManager.swift in Sources */,
 				E8F8C80DA343B4F4F7039C76 /* CloudSyncManager.swift in Sources */,
@@ -1711,7 +1712,6 @@
 				B3717DD82DF2F60F00B5747A /* CustomTextField.swift in Sources */,
 				B3717DD92DF2F60F00B5747A /* SearchEngineRow.swift in Sources */,
 				B3717DF12DF2FE1000B5747A /* BrowserTab.swift in Sources */,
-				B3717DDB2DF2F60F00B5747A /* TypedHistoryManager.swift in Sources */,
 				B37909462E0847290036D240 /* KlarButton.swift in Sources */,
 				B373DDF52DF3914000480530 /* SidebarValidation.swift in Sources */,
 				4A8ABD3849BDF656D21763F9 /* ArcSidebarReader.swift in Sources */,

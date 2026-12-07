@@ -1,13 +1,15 @@
 import SwiftUI
 
-/// A popular site the typed text is the start of, not in history yet.
+/// A site's front page whose host the typed text is the start of: one
+/// whose pages were visited, or a popular one (`PopularSites`) not yet.
 struct PopularSiteRow: View {
     let host: String
+    let isVisited: Bool
     let isSelected: Bool
 
     var body: some View {
         HStack(spacing: 12) {
-            // Not cached yet, as the site hasn't been visited: downloaded.
+            // Downloaded if it isn't cached (a site not visited yet)
             FaviconView(url: "https://\(host)", size: 22, fallbackText: host)
 
             VStack(alignment: .leading, spacing: 2) {
@@ -16,7 +18,7 @@ struct PopularSiteRow: View {
                     .foregroundColor(isSelected ? .white : .primary)
                     .lineLimit(1)
 
-                Text("Suggested Site")
+                Text(isVisited ? "Visited Site" : "Suggested Site")
                     .font(.system(size: 12))
                     .foregroundColor(isSelected ? .white.opacity(0.6) : .primary.opacity(0.6))
                     .lineLimit(1)
