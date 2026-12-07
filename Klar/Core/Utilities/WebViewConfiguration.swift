@@ -33,6 +33,9 @@ class WebViewConfiguration {
     // deprecated type isn't named here.
     private var sharedProcessPool: Any?
 
+    /// WebKit lacked the per-page storage access feature, and that's been logged
+    private static var reportedMissingPerPageStorageAccess = false
+
     private init() {}
 
     /// Puts the web views made from `configuration` in Klar's process pool.
@@ -100,6 +103,17 @@ class WebViewConfiguration {
             ))
         }
 
+        // A grant of storage access (document.requestStorageAccess, answered
+        // in CustomWKUIDelegate) reaches every frame of that site on the page
+        // while the tab stays on the site, not only the frame's document: a
+        // frame that loads again once it has one keeps its cookies, as
+        // embedded sign-ins and YouTube's players (YouTubeEmbedSignIn) do.
+        if !setWebKitFeature("StorageAccessAPIPerPageScopeEnabled", enabled: true, on: configuration.preferences),
+           !Self.reportedMissingPerPageStorageAccess {
+            Self.reportedMissingPerPageStorageAccess = true
+            logError(.webView, "Couldn't share storage access across a page's frames; embedded YouTube players stay signed out")
+        }
+
         applyWebKitFeatureOverrides(on: configuration.preferences)
         applyPasskeySetting(on: configuration.preferences)
 
@@ -126,6 +140,9 @@ class WebViewConfiguration {
         addEditTrackingScript(to: configuration)
 
         PageIconLoader.installAppearanceObserver(on: configuration)
+
+        // YouTube players on other sites play signed in to YouTube
+        YouTubeEmbedSignIn.install(on: configuration)
 
         // Known trackers don't load (TrackerBlocker; each navigation sets it
         // for the page's site)

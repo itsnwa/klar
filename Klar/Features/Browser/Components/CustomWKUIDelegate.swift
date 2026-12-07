@@ -285,7 +285,50 @@ class CustomWKUIDelegate: NSObject, WKUIDelegate {
     func webView(_ webView: WKWebView, decideDisplayCaptureFor origin: WKSecurityOrigin, initiatedByFrame frame: WKFrameInfo, withSystemAudio: Bool, decisionHandler: @escaping @MainActor (Int) -> Void) {
         decisionHandler(isLocked ? 0 : 1)
     }
-    
+
+    // MARK: - Storage Access
+
+    /// `document.requestStorageAccess()`: a frame from another site asks for
+    /// its own cookies and website data on this page (an embedded sign-in,
+    /// comments, a player). WebKit asks only in a click in the frame, once
+    /// its site has been used as a site of its own, and remembers an Allow
+    /// in a kept data store (a private tab's until the page is reloaded); a
+    /// grant reaches that site's other frames on the page while the tab
+    /// stays on the site (`StorageAccessAPIPerPageScopeEnabled`). YouTube's
+    /// is allowed without asking while YouTube is signed in in the profile
+    /// (`YouTubeEmbedSignIn`), else refused; the others ask in a sheet,
+    /// worded as WebKit's own, which this replaces. Private
+    /// (WKUIDelegatePrivate). An organization's sign-in across its domains
+    /// that WebKit knows of still gets WebKit's sheet (the
+    /// `forQuirkDomains:` variant, left out).
+    @objc(_webView:requestStorageAccessPanelForDomain:underCurrentDomain:completionHandler:)
+    func webView(_ webView: WKWebView, requestStorageAccessPanelForDomain requestingDomain: String, underCurrentDomain currentDomain: String, completionHandler: @escaping @MainActor (Bool) -> Void) {
+        guard !isLocked else {
+            completionHandler(false)
+            return
+        }
+        if YouTubeEmbedSignIn.isYouTube(requestingDomain) {
+            let store = webView.configuration.websiteDataStore
+            Task {
+                completionHandler(await YouTubeEmbedSignIn.shared.isSignedIn(in: store))
+            }
+            return
+        }
+
+        let alert = NSAlert()
+        alert.messageText = "Do you want to allow “\(requestingDomain)” to use cookies and website data while browsing “\(currentDomain)”?"
+        alert.informativeText = "This will allow “\(requestingDomain)” to track your activity."
+        alert.addButton(withTitle: "Allow")
+        alert.addButton(withTitle: "Don’t Allow")
+        if let window = webView.presentationWindow {
+            alert.beginSheetModal(for: window) { response in
+                completionHandler(response == .alertFirstButtonReturn)
+            }
+        } else {
+            completionHandler(alert.runModal() == .alertFirstButtonReturn)
+        }
+    }
+
     // MARK: - New Window/Tab Handling with OAuth Support
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
         logDebug(.webView, "🔍 createWebViewWith called!")

@@ -133,6 +133,7 @@
 		B349BB912E01742D001D7C41 /* TabActivityManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = B349BB902E01742D001D7C41 /* TabActivityManager.swift */; };
 		B349BB952E02AC4C001D7C41 /* GeolocationBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = B349BB942E02AC4C001D7C41 /* GeolocationBridge.swift */; };
 		567EC3130277089472152812 /* PageIconLoader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C1FF36B616397D56A707A41 /* PageIconLoader.swift */; };
+		EE32D56DD54EEDADC0E24A9F /* YouTubeEmbedSignIn.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3CDBA2E591A1C725389CFF6E /* YouTubeEmbedSignIn.swift */; };
 		B35B4F462E792B7300C29816 /* SettingsDetailContainer.swift in Sources */ = {isa = PBXBuildFile; fileRef = B35B4F432E792B7300C29816 /* SettingsDetailContainer.swift */; };
 		B35B4F472E792B7300C29816 /* SettingsRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = B35B4F442E792B7300C29816 /* SettingsRow.swift */; };
 		1F0948D4AED7EC8843EE4C3D /* SettingsPageHeader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D6F43F0B33D7450216B06D7 /* SettingsPageHeader.swift */; };
@@ -383,6 +384,7 @@
 		B349BB902E01742D001D7C41 /* TabActivityManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TabActivityManager.swift; sourceTree = "<group>"; };
 		B349BB942E02AC4C001D7C41 /* GeolocationBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GeolocationBridge.swift; sourceTree = "<group>"; };
 		4C1FF36B616397D56A707A41 /* PageIconLoader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PageIconLoader.swift; sourceTree = "<group>"; };
+		3CDBA2E591A1C725389CFF6E /* YouTubeEmbedSignIn.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YouTubeEmbedSignIn.swift; sourceTree = "<group>"; };
 		B35B4F432E792B7300C29816 /* SettingsDetailContainer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsDetailContainer.swift; sourceTree = "<group>"; };
 		B35B4F442E792B7300C29816 /* SettingsRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsRow.swift; sourceTree = "<group>"; };
 		9D6F43F0B33D7450216B06D7 /* SettingsPageHeader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsPageHeader.swift; sourceTree = "<group>"; };
@@ -964,6 +966,7 @@
 				B3WEBVIEW2024010100000000 /* WebViewContainerView.swift */,
 				B349BB942E02AC4C001D7C41 /* GeolocationBridge.swift */,
 				4C1FF36B616397D56A707A41 /* PageIconLoader.swift */,
+				3CDBA2E591A1C725389CFF6E /* YouTubeEmbedSignIn.swift */,
 				66BF53227B4CDD586E420CF8 /* MicrosoftEntraSSO.swift */,
 				B306787E2E0992D20041E1C5 /* CustomWKWebView.swift */,
 				C35B106523D9BBF683177D78 /* PageContextMenu.swift */,
@@ -1661,6 +1664,7 @@
 				B373DDED2DF38BE600480530 /* SidebarSelectionManager.swift in Sources */,
 				B349BB952E02AC4C001D7C41 /* GeolocationBridge.swift in Sources */,
 				567EC3130277089472152812 /* PageIconLoader.swift in Sources */,
+				EE32D56DD54EEDADC0E24A9F /* YouTubeEmbedSignIn.swift in Sources */,
 				90EE4E30BD8CE2EFB8223D97 /* MicrosoftEntraSSO.swift in Sources */,
 				B31E1BF32E02E0B000128713 /* SitePermissionsManager.swift in Sources */,
 				7A9897EC396D382922B6A70B /* SplitViewManager.swift in Sources */,

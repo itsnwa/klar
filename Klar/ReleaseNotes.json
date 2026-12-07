@@ -1,5 +1,11 @@
 [
   {
+    "version": "unreleased",
+    "fixes": [
+      "YouTube videos embedded in other sites play signed in to your YouTube account, so YouTube Premium leaves out their ads."
+    ]
+  },
+  {
     "version": "1.5.3",
     "new": [
       {
