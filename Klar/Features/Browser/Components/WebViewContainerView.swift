@@ -211,7 +211,7 @@ final class WebViewContainerView: NSView {
   /// subview. The web view keeps its size, so the page doesn't lay out
   /// again. Nil for the active tab.
   func lendWebView(to host: NSView) -> WKWebView? {
-    guard !isActive else { return nil }
+    guard !isActive, webView.fullscreenState == .notInFullscreen else { return nil }
     // Still on screen for the tabs taking its place: those show now.
     if Self.shown.contains(self) {
       Self.incoming.allObjects.filter { $0.window === window }.forEach { $0.reveal() }
@@ -265,7 +265,9 @@ final class WebViewContainerView: NSView {
   }
 
   private func addWebViewIfNeeded() {
-    guard webView.superview !== self else { return }
+    // WebKit hosts the web view in its fullscreen window and returns it
+    // to the placeholder in this container when fullscreen ends.
+    guard webView.superview !== self, webView.fullscreenState == .notInFullscreen else { return }
     // Laid out for the tab's current size in one step, as on unhiding.
     sizeBeforeHiding = nil
     webView.frame = bounds
@@ -290,11 +292,7 @@ final class WebViewContainerView: NSView {
     // Configure autoresizing mask to fill the container - let AppKit handle the layout
     webView.autoresizingMask = [.width, .height]
     
-    // Add to container
-    addSubview(webView)
-    
-    // Set initial frame - autoresizing mask will handle future updates
-    webView.frame = bounds
+    addWebViewIfNeeded()
   }
   
   
