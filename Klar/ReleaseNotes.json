@@ -1,6 +1,6 @@
 [
   {
-    "version": "unreleased",
+    "version": "1.5.4",
     "improvements": [
       "The command palette puts what you use first, from pinned sites and saved tabs to the sites you visit most, searches your whole history in new tabs too, and learns what you pick, so once you’ve chosen YouTube for “y” a couple of times, “y” and Return take you there."
     ],
