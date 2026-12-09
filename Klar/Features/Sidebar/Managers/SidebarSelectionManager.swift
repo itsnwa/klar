@@ -40,6 +40,7 @@ class SidebarSelectionManager {
                 manager.setManuallySelecting(true)
                 
                 // Switch tab immediately for fast UI response
+                manager.lastSyncedActiveTabId = browserTabId
                 tabManager.activeTabId = browserTabId
                 
                 // Defer heavy operations to avoid blocking UI
@@ -69,6 +70,7 @@ class SidebarSelectionManager {
                 manager.setManuallySelecting(true)
                 
                 // Switch tab immediately for fast UI response
+                manager.lastSyncedActiveTabId = itemID
                 tabManager.activeTabId = itemID
                 
                 // Defer heavy operations to avoid blocking UI
@@ -380,6 +382,8 @@ class SidebarSelectionManager {
             return 
         }
         
+        manager.lastSyncedActiveTabId = activeTabId
+        
         guard let activeTabId = activeTabId else {
             if manager.selectedItem != nil {
                 manager.selectedItem = nil
@@ -416,6 +420,8 @@ class SidebarSelectionManager {
     func performInitialSelectionSync(activeTabId: UUID?) {
         guard let manager = sidebarManager,
               let _ = manager.tabManager else { return }
+        
+        manager.lastSyncedActiveTabId = activeTabId
         
         // Simple initial sync without triggering @Published updates on observers
         guard let activeTabId = activeTabId else {

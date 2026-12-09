@@ -1637,7 +1637,7 @@ final class SidebarRowsView: NSView {
             isLocked: isLocked
         )
         applySelection(to: cell, itemID: browserTabID,
-                       activeID: previewedSpace.map { $0.selectedItemID } ?? tabManager.activeTabId)
+                       activeID: previewedSpace.map { $0.selectedItemID } ?? manager.selectedItem)
     }
 
     private func configureFolderCell(_ cell: SidebarFolderRowView, folderID: UUID, depth: Int) {

@@ -156,21 +156,17 @@ class SidebarManager: ObservableObject {
             DispatchQueue.main.async { [weak self] in
                 guard let self = self else { return }
                 
-                // Do initial selection sync quietly (without observers active)
+                // Do initial selection sync quietly, then start observing right away so
+                // tabs opened during launch (e.g. What's New) aren't dropped while initializing.
                 self.selectionManager.performInitialSelectionSync(activeTabId: tabManager.activeTabId)
+                self.isSyncing = false
+                self.isInitializing = false
+                self.syncManager.setupTabManagerObserver()
+                logInfo(.sidebar, "SidebarManager initialization complete")
                 
-                // Set up observer after initial sync is complete
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
-                    self?.syncManager.setupTabManagerObserver()
-                    
-                    // Clear all initialization flags after everything is set up
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
-                        self?.isSyncing = false
-                        self?.isInitializing = false
-                        logInfo(.sidebar, "SidebarManager initialization complete")
-                        // Once the last session's tabs and mappings are sorted out
-                        self?.keepPinnedSitesLoaded()
-                    }
+                // Once the last session's tabs and mappings are sorted out
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+                    self?.keepPinnedSitesLoaded()
                 }
             }
         }
