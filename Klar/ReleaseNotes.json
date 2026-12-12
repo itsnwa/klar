@@ -3,7 +3,8 @@
     "version": "unreleased",
     "fixes": [
       "Fullscreen videos stay visible when you pause, resume, or scrub through the timeline.",
-      "When What’s New opens after an update, only its tab is selected in the sidebar."
+      "When What’s New opens after an update, only its tab is selected in the sidebar.",
+      "After you sign in with Apple, Klar takes you back to the site without showing a page load error."
     ]
   },
   {

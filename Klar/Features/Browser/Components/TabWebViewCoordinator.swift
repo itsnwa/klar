@@ -34,9 +34,6 @@ class TabWebViewCoordinator: NSObject, ObservableObject, WKNavigationDelegate, W
     /// Proceed Anyway may be taken for (handleSSLBypassMessage).
     private var certificateErrorURL: String?
     
-    // Track when we cancel navigation for downloads to avoid showing error page
-    private var cancelledForDownload = false
-    
     // Track pointer events state to avoid redundant CSS operations
     private var pointerEventsEnabled = true
 
@@ -1069,7 +1066,6 @@ class TabWebViewCoordinator: NSObject, ObservableObject, WKNavigationDelegate, W
     func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse, decisionHandler: @escaping @MainActor (WKNavigationResponsePolicy) -> Void) {
         if navigationResponse.isDownload {
             logDebug(.webView, "📥 Downloading \(navigationResponse.response.url?.absoluteString ?? "") (MIME: \(navigationResponse.response.mimeType ?? ""))")
-            cancelledForDownload = true
             decisionHandler(.download)
             return
         }
@@ -1490,31 +1486,26 @@ class TabWebViewCoordinator: NSObject, ObservableObject, WKNavigationDelegate, W
         return url.host?.replacingOccurrences(of: "www.", with: "")
     }
     
+    /// WebKit also reports a cancellation as “Frame load interrupted”
+    /// (WebKitErrorFrameLoadInterruptedByPolicyChange) when a download or
+    /// single sign-on takes over. Loading our error page would replace the
+    /// sign-in response before it can submit its form back to the site.
+    private func handleNavigationCancellation(_ error: NSError) -> Bool {
+        guard (error.domain == NSURLErrorDomain && error.code == NSURLErrorCancelled) ||
+              (error.domain == "WebKitErrorDomain" && error.code == 102) else { return false }
+
+        DispatchQueue.main.async { [weak self] in
+            // A replacement navigation may already own the progress bar.
+            guard let self, !self.isCleanedUp, !self.webView.isLoading else { return }
+            self.tab.isLoading = false
+            self.tab.estimatedProgress = 0
+        }
+        return true
+    }
+
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-        // Check if this failure was due to cancelling for download
-        if cancelledForDownload {
-            cancelledForDownload = false // Reset the flag
-            
-            DispatchQueue.main.async { [weak self] in
-                guard let self = self else { return }
-                self.tab.isLoading = false
-                self.tab.estimatedProgress = 0.0
-                self.updateProgress()
-            }
-            return
-        }
-        
-        // Check if this is a cancelled navigation (often happens with back/forward navigation)
         let nsError = error as NSError
-        if nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled {
-            DispatchQueue.main.async { [weak self] in
-                guard let self = self else { return }
-                self.tab.isLoading = false
-                self.tab.estimatedProgress = 0.0
-                self.updateProgress()
-            }
-            return
-        }
+        if handleNavigationCancellation(nsError) { return }
 
         // WebKit signals "Plug-in handled load" (WebKitErrorPlugInWillHandleLoad) when its
         // native handler takes over a load — e.g. raw mp4/video URLs. The content actually
@@ -1581,37 +1572,8 @@ class TabWebViewCoordinator: NSObject, ObservableObject, WKNavigationDelegate, W
     }
     
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-        // Check if this failure was due to cancelling for download
-        if cancelledForDownload {
-            cancelledForDownload = false // Reset the flag
-            
-            DispatchQueue.main.async { [weak self] in
-                guard let self = self else { return }
-                self.tab.isLoading = false
-                self.tab.estimatedProgress = 0.0
-                self.updateProgress()
-            }
-            return
-        }
-        
-        // Check if this is a cancelled navigation (often happens with back/forward navigation)
         let nsError = error as NSError
-        if nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled {
-            DispatchQueue.main.async { [weak self] in
-                guard let self = self else { return }
-                self.tab.isLoading = false
-                self.tab.estimatedProgress = 0.0
-                self.updateProgress()
-            }
-            return
-        }
-
-        // A redirect to Microsoft's sign-in that MicrosoftEntraSSO cancelled
-        // ("Frame load interrupted") to load it again with its headers.
-        if nsError.domain == "WebKitErrorDomain" && nsError.code == 102,
-           MicrosoftEntraSSO.isAuthority(nsError.userInfo[NSURLErrorFailingURLErrorKey] as? URL) {
-            return
-        }
+        if handleNavigationCancellation(nsError) { return }
 
         // WebKit signals "Plug-in handled load" (WebKitErrorPlugInWillHandleLoad) when its
         // native handler takes over a load — e.g. raw mp4/video URLs. The content actually

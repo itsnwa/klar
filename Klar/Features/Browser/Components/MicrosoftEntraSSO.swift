@@ -47,18 +47,14 @@ enum MicrosoftEntraSSO {
     /// Whether the plug-in turned Klar down, so sign-in pages aren't held up asking again.
     private static var isDeclined = false
 
-    static func isAuthority(_ url: URL?) -> Bool {
-        guard let host = url?.host?.lowercased() else { return false }
-        return authorityHosts.contains(host)
-    }
-
     /// Takes over a top-level navigation to a Microsoft sign-in host when the
     /// plug-in is set up on this Mac: cancels it and loads the request again
     /// with the plug-in's headers. Returns false for navigations it leaves to
     /// the caller.
     static func handle(_ navigationAction: WKNavigationAction, in webView: WKWebView, decisionHandler: (WKNavigationActionPolicy) -> Void) -> Bool {
         let request = navigationAction.request
-        guard let url = request.url, url.scheme == "https", isAuthority(url),
+        guard let url = request.url, url.scheme == "https",
+              let host = url.host?.lowercased(), authorityHosts.contains(host),
               navigationAction.targetFrame?.isMainFrame == true,
               webView.configuration.websiteDataStore.isPersistent else { return false }
 
