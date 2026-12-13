@@ -41,6 +41,9 @@ class MediaControlManager: ObservableObject {
 
         // Use JavaScript pause/play so website controls still work
         if let coordinator = TabWebViewCoordinator.coordinator(for: tabId) {
+            if !shouldPause {
+                coordinator.allowPlaybackAfterSleep()
+            }
             let script = service.generatePauseResumeScript(shouldPause: shouldPause)
             coordinator.webView.evaluateJavaScript(script) { [isPrivate = coordinator.tab.isPrivate] _, error in
                 if let error = error {

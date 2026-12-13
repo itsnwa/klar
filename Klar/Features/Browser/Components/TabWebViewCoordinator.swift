@@ -57,6 +57,10 @@ class TabWebViewCoordinator: NSObject, ObservableObject, WKNavigationDelegate, W
     /// it started; once it stops, when it stopped (`isAudioIdle(for:)`).
     private var lastAudibleAt: Date?
 
+    /// A YouTube page that was quiet when the Mac or its displays slept.
+    /// WebKit counts suspensions, so the two notifications share one hold.
+    private var playbackSuspendedForSleep = false
+
     /// The hosts TrackerBlocker's lists kept the page from loading anything
     /// from, since it was committed: the site's settings popover counts them
     /// (`.trackersBlockedDidChange` as one's added).
@@ -288,6 +292,22 @@ class TabWebViewCoordinator: NSObject, ObservableObject, WKNavigationDelegate, W
     private static func registerGlobalObserversIfNeeded() {
         guard !globalObserversRegistered else { return }
         globalObserversRegistered = true
+
+        let workspace = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.screensDidSleepNotification, NSWorkspace.willSleepNotification] {
+            workspace.addMainObserver(forName: name) { _ in
+                for coordinator in Self.all {
+                    coordinator.suspendIdleYouTubePlayback()
+                }
+            }
+        }
+        for name in [NSWorkspace.screensDidWakeNotification, NSWorkspace.didWakeNotification] {
+            workspace.addMainObserver(forName: name) { _ in
+                for coordinator in Self.all where coordinator.containerView?.isActive == true {
+                    coordinator.allowPlaybackAfterSleep()
+                }
+            }
+        }
 
         for name in globalNotificationNames {
             NotificationCenter.default.addObserver(
@@ -687,6 +707,14 @@ class TabWebViewCoordinator: NSObject, ObservableObject, WKNavigationDelegate, W
         return webView.interactionState
     }
 
+    /// WebKit reports audible playback. A tab muted from the sidebar is
+    /// still playing as far as Klar is concerned, until paused.
+    private var hasActivePlayback: Bool {
+        if tab.isPlayingMedia { return true }
+        guard let state = MediaControlManager.shared.tabMediaStates[tab.id] else { return false }
+        return state.isMediaMuted && !state.isMediaPaused
+    }
+
     /// Whether the web view stays in the window while its tab is in the
     /// background (WebViewContainerView.setActive): a docked inspector sits
     /// next to it, playing media keeps rendering, and a call keeps its
@@ -694,11 +722,9 @@ class TabWebViewCoordinator: NSObject, ObservableObject, WKNavigationDelegate, W
     /// (The Now Playing preview borrows the web view itself while it shows
     /// it.)
     var keepsWebViewInWindow: Bool {
-        let mediaState = MediaControlManager.shared.tabMediaStates[tab.id]
-        let isPlayingMuted = mediaState.map { $0.isMediaMuted && !$0.isMediaPaused } ?? false
         // An extension controlling the page clicks, types and takes
         // screenshots in it in the background, as in Chrome
-        return isInspectorOpen || tab.isPlayingMedia || isPlayingMuted || webView.isCapturingMedia
+        return isInspectorOpen || hasActivePlayback || webView.isCapturingMedia
             || tab.controllingExtension != nil
     }
 
@@ -719,15 +745,13 @@ class TabWebViewCoordinator: NSObject, ObservableObject, WKNavigationDelegate, W
     /// ones in editors and frames, and form fields, which the page is asked
     /// about.
     func checkSuspendable(_ completion: @escaping (Bool) -> Void) {
-        let mediaState = MediaControlManager.shared.tabMediaStates[tab.id]
-        let isPlayingMuted = mediaState.map { $0.isMediaMuted && !$0.isMediaPaused } ?? false
         // Windows this page opened with window.open lose their window.opener
         // with it, and the popups it hosts close with it.
         let tabID = tab.id
         let hasOpenChildTab = tabManager?.tabs.contains {
             $0.parentTabId == tabID && $0.hasOpener && !$0.isSuspended
         } ?? false
-        guard !isCleanedUp, !tab.isPlayingMedia, !isPlayingMuted, !isInspectorOpen,
+        guard !isCleanedUp, !hasActivePlayback, !isInspectorOpen,
               !Self.webViewsWithUnsavedEdits.contains(webView), !hasOpenChildTab, !uiDelegate.hasOpenPopups,
               !webView.isCapturingMedia else {
             completion(false)
@@ -875,6 +899,26 @@ class TabWebViewCoordinator: NSObject, ObservableObject, WKNavigationDelegate, W
         }
     }
     
+    /// A live tab keeps the autoplay permission it had when opened. Stop an
+    /// idle YouTube player from starting as the Mac wakes, without touching
+    /// a tab playing sound, muted from the sidebar, or capturing media.
+    private func suspendIdleYouTubePlayback() {
+        guard !playbackSuspendedForSleep, let host = webView.url?.host,
+              YouTubeEmbedSignIn.isYouTube(host), !hasActivePlayback, !webView.isCapturingMedia else { return }
+        playbackSuspendedForSleep = true
+        webView.setAllMediaPlaybackSuspended(true, completionHandler: nil)
+    }
+
+    /// On wake for a visible page, otherwise when shown or played from
+    /// Now Playing. Pause first so lifting WebKit's suspension doesn't
+    /// resume a play request that arrived during the interruption.
+    func allowPlaybackAfterSleep() {
+        guard playbackSuspendedForSleep else { return }
+        playbackSuspendedForSleep = false
+        webView.pauseAllMediaPlayback(completionHandler: nil)
+        webView.setAllMediaPlaybackSuspended(false, completionHandler: nil)
+    }
+
     private func updateMediaPlaybackState() {
         // Get the playing state from the WebView's private API
         let isPlaying = webView.value(forKey: "_isPlayingAudio") as? Bool ?? false
@@ -1244,6 +1288,10 @@ class TabWebViewCoordinator: NSObject, ObservableObject, WKNavigationDelegate, W
     
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         containerView?.clearHoveredLink()
+        // A navigation away from YouTube mustn't leave another site suspended.
+        if playbackSuspendedForSleep, !YouTubeEmbedSignIn.isYouTube(webView.url?.host ?? "") {
+            allowPlaybackAfterSleep()
+        }
         // A new document: edits reported for the last one are gone with it,
         // and so are its location requests, what was paused in it and the
         // autofill suggestions for its boxes.

@@ -23,7 +23,7 @@ final class WebViewContainerView: NSView {
     setupWebView()
   }
 
-  private var isActive = false
+  private(set) var isActive = false
   private var keepsWebViewInWindow = false
   /// The view this background tab's web view is lent to — the Now Playing
   /// preview, which shows its video live. It stays there until it's given

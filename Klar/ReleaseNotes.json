@@ -4,7 +4,8 @@
     "fixes": [
       "Fullscreen videos stay visible when you pause, resume, or scrub through the timeline.",
       "When What’s New opens after an update, only its tab is selected in the sidebar.",
-      "After you sign in with Apple, Klar takes you back to the site without showing a page load error."
+      "After you sign in with Apple, Klar takes you back to the site without showing a page load error.",
+      "Paused YouTube videos stay paused when your Mac or display wakes up."
     ]
   },
   {

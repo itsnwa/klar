@@ -41,6 +41,9 @@ struct TabWebView: NSViewRepresentable {
 
         // Only the tabs on screen are visible and interactive; the others'
         // web views leave the window unless they need it
+        if isVisible && !containerView.isActive {
+            context.coordinator.allowPlaybackAfterSleep()
+        }
         containerView.setActive(isVisible, keepsWebViewInWindow: !isVisible && context.coordinator.keepsWebViewInWindow)
         containerView.setLinkHoverInteractionEnabled(isVisible && isInteractionEnabled)
         containerView.setCornerRadius(cornerRadius)
@@ -60,13 +63,9 @@ struct TabWebView: NSViewRepresentable {
             webView.allowsBackForwardNavigationGestures = isInteractionEnabled
             // Use CSS-based pointer control for consistency with floating sidebar
             context.coordinator.setPointerEventsEnabled(isInteractionEnabled)
-            
-            // Autoplay is configured during WebView creation
         } else {
             webView.allowsBackForwardNavigationGestures = false
             // Tabs off screen don't need pointer event management - only those on screen
-            
-            // Autoplay is configured during WebView creation
         }
         
         // Handle pending navigation
