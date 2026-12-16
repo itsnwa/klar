@@ -1,6 +1,9 @@
 [
   {
     "version": "unreleased",
+    "improvements": [
+      "Chrome extensions can sign you in on a service’s own site and tell when you’re away from your Mac, which Claude in Chrome and some password managers rely on."
+    ],
     "fixes": [
       "Fullscreen videos stay visible when you pause, resume, or scrub through the timeline.",
       "When What’s New opens after an update, only its tab is selected in the sidebar.",

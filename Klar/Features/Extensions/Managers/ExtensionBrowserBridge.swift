@@ -272,6 +272,7 @@ final class ExtensionBrowserBridge {
         controller.didCloseTab(tab, windowIsClosing: windowIsClosing)
         ExtensionManager.shared.extensionPages.tabDidClose(tab.browserTab.id)
         ExtensionManager.shared.extensionDebugger.tabDidClose(tab.browserTab.id)
+        ExtensionManager.shared.extensionIdentity.tabDidClose(tab.browserTab.id)
     }
 
     private func syncActiveTab(of window: ExtensionBrowserWindow) {

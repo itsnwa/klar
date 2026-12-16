@@ -1013,6 +1013,14 @@ class TabWebViewCoordinator: NSObject, ObservableObject, WKNavigationDelegate, W
 
     private func decidePolicy(_ webView: WKWebView, for navigationAction: WKNavigationAction, decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
         let url = navigationAction.request.url?.absoluteString ?? "unknown"
+
+        // The end of a sign-in an extension opened this tab for, whose
+        // address is the extension's answer, not a page
+        if navigationAction.targetFrame?.isMainFrame == true,
+           ExtensionManager.shared.extensionIdentity.finishSignIn(in: tab, at: navigationAction.request.url, tabManager: tabManager) {
+            decisionHandler(.cancel)
+            return
+        }
         
         // Handle deep links and custom URL schemes
         if DeepLinkHandler.shared.shouldHandleAsDeepLink(url) {

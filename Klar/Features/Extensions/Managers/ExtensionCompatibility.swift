@@ -31,6 +31,10 @@ nonisolated enum ExtensionCompatibility {
     /// (`ExtensionHostedPage`): until then a message sent to it finds no one.
     static let offscreenListeningHandler = "klarOffscreenListening"
 
+    /// What the script calls to have WebKit set runtime.lastError: it always
+    /// fails, with the message it's sent.
+    static let lastErrorAPI = "lastError"
+
     private static let scriptName = "klar-compat.js"
     private static let backgroundWrapperName = "klar-background.js"
 
@@ -386,22 +390,12 @@ nonisolated enum ExtensionCompatibility {
           if (typeof callback !== "function") return promise;
           promise.then(
             (value) => value === undefined ? callback() : callback(value),
-            (error) => {
-              const descriptor = Object.getOwnPropertyDescriptor(runtime, "lastError");
-              let patched = false;
-              try {
-                Object.defineProperty(runtime, "lastError", { value: { message: error.message }, configurable: true });
-                patched = true;
-              } catch {}
-              try {
-                callback();
-              } finally {
-                if (patched) {
-                  if (descriptor) Object.defineProperty(runtime, "lastError", descriptor);
-                  else delete runtime.lastError;
-                }
-              }
-            },
+            // Only WebKit can set runtime.lastError, which it does for the
+            // callback of a call of its own that failed: one to Klar that
+            // fails with this error.
+            (error) => sendNative
+              ? sendNative(klarHost, { api: lastErrorAPI, options: { message: String(error?.message ?? error) } }, () => callback())
+              : callback(),
           );
         };
 
@@ -434,6 +428,12 @@ nonisolated enum ExtensionCompatibility {
 
         const sendNative = canUseTransport ? nativeRequests.get(chrome) : undefined;
         const klarHost = \#(javaScriptString(ExtensionPageCompatibility.host));
+        const lastErrorAPI = \#(javaScriptString(lastErrorAPI));
+        // Klar's errors in its own words, which are Chrome's where an
+        // extension may look for them: WebKit puts the call's name first.
+        const sendToKlar = (message) => sendNative(klarHost, message).catch((error) => {
+          throw new Error(String(error?.message ?? error).replace(/^Invalid call to runtime\.sendNativeMessage\(\)\. /, ""));
+        });
         // The ChatGPT extension's worker, and whether a Debug build traces its
         // browser connection (ExtensionPageCompatibility.tracesChatGPT): each
         // call to Klar's APIs is logged with its time and whether it failed,
@@ -449,13 +449,13 @@ nonisolated enum ExtensionCompatibility {
           if (!sendNative) throw new Error("Klar couldn't reach the extension API.");
           // The debugger traces its commands itself (ExtensionDebuggerCompatibility)
           if (!tracesKlarCalls || api === "debugger" || (api === "sidePanel" && ["reportWorkerStatus", "getContexts", "chatGPTSession"].includes(method))) {
-            return sendNative(klarHost, { api, method, options, target });
+            return sendToKlar({ api, method, options, target });
           }
           const started = performance.now();
           let done = false;
           const slow = setTimeout(() => { if (!done) traceKlarCall(`${api}.${method} still waiting after 5 s`); }, 5000);
           try {
-            const result = await sendNative(klarHost, { api, method, options, target });
+            const result = await sendToKlar({ api, method, options, target });
             traceKlarCall(`${api}.${method} after ${Math.round(performance.now() - started)} ms: ok`);
             return result;
           } catch (error) {
@@ -939,6 +939,47 @@ nonisolated enum ExtensionCompatibility {
             DetachReason: Object.freeze({ CANCELED_BY_USER: "canceled_by_user", TARGET_CLOSED: "target_closed" }),
             TargetInfoType: Object.freeze({ PAGE: "page", BACKGROUND_PAGE: "background_page", WORKER: "worker", OTHER: "other" }),
             ...events,
+          });
+        }
+
+        // Signing in on a service's own site (ExtensionIdentityCompatibility).
+        // Chrome's own Google accounts aren't Klar's: no one is signed in to it.
+        if (permissions.has("identity") && sendNative && chrome.identity == null) {
+          const redirectBase = `https://${runtime.id}.chromiumapp.org/`;
+          const signIn = async ({ url, interactive, abortOnLoadForNonInteractive, timeoutMsForNonInteractive } = {}) => {
+            // In use meanwhile, so the worker that waits isn't unloaded
+            let port;
+            try { port = nativeConnections.get(chrome)?.(eventsHostPrefix + "identity"); } catch {}
+            const keepAwake = setInterval(() => { try { port?.postMessage({}); } catch {} }, 30000);
+            try {
+              return await requestKlar("identity", "launchWebAuthFlow", {
+                url, interactive, abortOnLoadForNonInteractive, timeoutMsForNonInteractive,
+              });
+            } finally {
+              clearInterval(keepAwake);
+              port?.disconnect();
+            }
+          };
+          fill(chrome, "identity", {
+            AccountStatus: Object.freeze({ SYNC: "SYNC", ANY: "ANY" }),
+            getRedirectURL: (path) => redirectBase + String(path ?? "").replace(/^\//, ""),
+            launchWebAuthFlow: (details, callback) => respond(signIn(details), callback),
+            getAuthToken: unsupported("identity.getAuthToken"),
+            removeCachedAuthToken: (details, callback) => reply(undefined, callback),
+            clearAllCachedAuthTokens: (callback) => reply(undefined, callback),
+            getProfileUserInfo: (...args) => reply({ email: "", id: "" }, callbackIn(args)),
+            onSignInChanged: event(),
+          });
+        }
+
+        // Whether the person is at the Mac (ExtensionIdleCompatibility)
+        if (permissions.has("idle") && sendNative && chrome.idle == null) {
+          fill(chrome, "idle", {
+            IdleState: Object.freeze({ ACTIVE: "active", IDLE: "idle", LOCKED: "locked" }),
+            queryState: (seconds, callback) => respond(requestKlar("idle", "queryState", { seconds }), callback),
+            setDetectionInterval: (seconds) => void requestKlar("idle", "setDetectionInterval", { seconds }).catch(() => {}),
+            getAutoLockDelay: (callback) => reply(0, callback),
+            ...klarEvents("idle", ["onStateChanged"]),
           });
         }
 

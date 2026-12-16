@@ -82,6 +82,8 @@
 		90E9DC10F898E861BA44C4DD /* ExtensionBrowserBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = F9CAF2E31C8F3B8FB3483D84 /* ExtensionBrowserBridge.swift */; };
 		02974BE7A82BD78A1991BC01 /* ExtensionPageCompatibility.swift in Sources */ = {isa = PBXBuildFile; fileRef = 60A73705D1049D30CDAF4EB5 /* ExtensionPageCompatibility.swift */; };
 		F825AD9034B1F89D2238F2BA /* ExtensionDownloadCompatibility.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6EF5A1341E61C4A3B13A9889 /* ExtensionDownloadCompatibility.swift */; };
+		EE364434325DB1A7933AE8A2 /* ExtensionIdleCompatibility.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2128092AC6B7B3426EE4103D /* ExtensionIdleCompatibility.swift */; };
+		AB23571435F75C2C304FDDD4 /* ExtensionIdentityCompatibility.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED22C34ADF18078AD70A8C87 /* ExtensionIdentityCompatibility.swift */; };
 		14E1DE143F3C4EA5AF6496E8 /* ExtensionDebuggerCompatibility.swift in Sources */ = {isa = PBXBuildFile; fileRef = 46EB142598C9C9EAC99165B8 /* ExtensionDebuggerCompatibility.swift */; };
 		40A7042EB672D9569FB43E75 /* ExtensionSandboxPages.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC8EED7ED23B0BA6B712C571 /* ExtensionSandboxPages.swift */; };
 		397972F925E74D6152B62BE3 /* ExtensionBookmarkCompatibility.swift in Sources */ = {isa = PBXBuildFile; fileRef = 45312063BB2EBD8C7685DA80 /* ExtensionBookmarkCompatibility.swift */; };
@@ -509,6 +511,8 @@
 		F9CAF2E31C8F3B8FB3483D84 /* ExtensionBrowserBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExtensionBrowserBridge.swift; sourceTree = "<group>"; };
 		60A73705D1049D30CDAF4EB5 /* ExtensionPageCompatibility.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExtensionPageCompatibility.swift; sourceTree = "<group>"; };
 		6EF5A1341E61C4A3B13A9889 /* ExtensionDownloadCompatibility.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExtensionDownloadCompatibility.swift; sourceTree = "<group>"; };
+		2128092AC6B7B3426EE4103D /* ExtensionIdleCompatibility.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExtensionIdleCompatibility.swift; sourceTree = "<group>"; };
+		ED22C34ADF18078AD70A8C87 /* ExtensionIdentityCompatibility.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExtensionIdentityCompatibility.swift; sourceTree = "<group>"; };
 		46EB142598C9C9EAC99165B8 /* ExtensionDebuggerCompatibility.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExtensionDebuggerCompatibility.swift; sourceTree = "<group>"; };
 		CC8EED7ED23B0BA6B712C571 /* ExtensionSandboxPages.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExtensionSandboxPages.swift; sourceTree = "<group>"; };
 		45312063BB2EBD8C7685DA80 /* ExtensionBookmarkCompatibility.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExtensionBookmarkCompatibility.swift; sourceTree = "<group>"; };
@@ -538,6 +542,8 @@
 				F9CAF2E31C8F3B8FB3483D84 /* ExtensionBrowserBridge.swift */,
 				60A73705D1049D30CDAF4EB5 /* ExtensionPageCompatibility.swift */,
 				6EF5A1341E61C4A3B13A9889 /* ExtensionDownloadCompatibility.swift */,
+				2128092AC6B7B3426EE4103D /* ExtensionIdleCompatibility.swift */,
+				ED22C34ADF18078AD70A8C87 /* ExtensionIdentityCompatibility.swift */,
 				46EB142598C9C9EAC99165B8 /* ExtensionDebuggerCompatibility.swift */,
 				CC8EED7ED23B0BA6B712C571 /* ExtensionSandboxPages.swift */,
 				45312063BB2EBD8C7685DA80 /* ExtensionBookmarkCompatibility.swift */,
@@ -1627,6 +1633,8 @@
 				90E9DC10F898E861BA44C4DD /* ExtensionBrowserBridge.swift in Sources */,
 				02974BE7A82BD78A1991BC01 /* ExtensionPageCompatibility.swift in Sources */,
 				F825AD9034B1F89D2238F2BA /* ExtensionDownloadCompatibility.swift in Sources */,
+				EE364434325DB1A7933AE8A2 /* ExtensionIdleCompatibility.swift in Sources */,
+				AB23571435F75C2C304FDDD4 /* ExtensionIdentityCompatibility.swift in Sources */,
 				14E1DE143F3C4EA5AF6496E8 /* ExtensionDebuggerCompatibility.swift in Sources */,
 				40A7042EB672D9569FB43E75 /* ExtensionSandboxPages.swift in Sources */,
 				397972F925E74D6152B62BE3 /* ExtensionBookmarkCompatibility.swift in Sources */,

@@ -94,7 +94,8 @@ final class ExtensionPageCompatibility {
     nonisolated static let transportPermissions = permissions
         .union([ExtensionDownloadCompatibility.permission])
         .union(ExtensionLibraryCompatibility.permissions)
-        .union([ExtensionDebuggerCompatibility.permission])
+        .union([ExtensionDebuggerCompatibility.permission, ExtensionIdentityCompatibility.permission,
+                ExtensionIdleCompatibility.permission])
 
     /// The permissions of Klar's own APIs an extension can use, so they
     /// aren't listed as unsupported
@@ -102,9 +103,15 @@ final class ExtensionPageCompatibility {
         let required = ExtensionPermissionPrompt.manifestPermissions(of: webExtension)
         let optional = webExtension.manifest["optional_permissions"] as? [String] ?? []
         if optional.contains("nativeMessaging"), !required.contains("nativeMessaging") { return [] }
-        return permissions.union(ExtensionLibraryCompatibility.permissions)
+        var supported = permissions.union(ExtensionLibraryCompatibility.permissions)
             .union(ExtensionDownloadCompatibility.permissions)
-            .union([ExtensionDebuggerCompatibility.permission]).intersection(required)
+            .union([ExtensionDebuggerCompatibility.permission, ExtensionIdleCompatibility.permission])
+        // One with an `oauth2` client signs in with Chrome's own Google
+        // account (identity.getAuthToken), which Klar doesn't have
+        if webExtension.manifest["oauth2"] == nil {
+            supported.formUnion(ExtensionIdentityCompatibility.permissions)
+        }
+        return supported.intersection(required)
     }
 
     func start(_ context: WKWebExtensionContext, record: ExtensionRecord) {

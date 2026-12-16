@@ -202,6 +202,9 @@ extension ExtensionManager: WKWebExtensionControllerDelegate {
             let request = message as? [String: Any]
             let api = request?["api"] as? String ?? ""
             let options = request?["options"] as? [String: Any] ?? [:]
+            if api == ExtensionCompatibility.lastErrorAPI {
+                return replyHandler(nil, DelegateError.unavailable(options["message"] as? String ?? "Klar couldn't do that."))
+            }
             if api == ExtensionDownloadCompatibility.permission {
                 guard allowsKlarAPI(api, in: extensionContext), let method = request?["method"] as? String else {
                     return replyHandler(nil, DelegateError.unavailable("This extension doesn't have access to Klar's downloads API."))
@@ -223,6 +226,22 @@ extension ExtensionManager: WKWebExtensionControllerDelegate {
                     do {
                         replyHandler(try await extensionDebugger.receive(method, options: options, context: extensionContext,
                                                                          bridge: bridge), nil)
+                    } catch {
+                        replyHandler(nil, error)
+                    }
+                }
+                return
+            }
+            if api == ExtensionIdentityCompatibility.permission || api == ExtensionIdleCompatibility.permission {
+                guard allowsKlarAPI(api, in: extensionContext), let method = request?["method"] as? String else {
+                    return replyHandler(nil, DelegateError.unavailable("This extension doesn't have access to Klar's \(api) API."))
+                }
+                Task {
+                    do {
+                        let response = api == ExtensionIdleCompatibility.permission
+                            ? try extensionIdle.receive(method, options: options, context: extensionContext)
+                            : try await extensionIdentity.receive(method, options: options, context: extensionContext)
+                        replyHandler(response, nil)
                     } catch {
                         replyHandler(nil, error)
                     }
@@ -276,6 +295,12 @@ extension ExtensionManager: WKWebExtensionControllerDelegate {
             case ExtensionDebuggerCompatibility.permission:
                 guard allowsKlarAPI(api, in: extensionContext) else { return completionHandler(unavailable) }
                 extensionDebugger.connect(port, owner: extensionContext.uniqueIdentifier)
+            case ExtensionIdentityCompatibility.permission:
+                guard allowsKlarAPI(api, in: extensionContext) else { return completionHandler(unavailable) }
+                extensionIdentity.connect(port, owner: extensionContext.uniqueIdentifier)
+            case ExtensionIdleCompatibility.permission:
+                guard allowsKlarAPI(api, in: extensionContext) else { return completionHandler(unavailable) }
+                extensionIdle.connect(port, for: extensionContext)
             case "history", "sessions", "tabGroups", "bookmarks":
                 guard allowsKlarAPI(api, in: extensionContext) else { return completionHandler(unavailable) }
                 extensionLibrary.connect(port, api: api, owner: extensionContext.uniqueIdentifier)
