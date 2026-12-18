@@ -28,7 +28,7 @@ struct ExtensionsSettingsView: View {
                 }
             }
 
-            Section("Add Extensions") {
+            Section {
                 SettingsRow(
                     title: "Chrome Web Store",
                     subtitle: "Open an extension's page and choose Add to Klar"
@@ -52,6 +52,10 @@ struct ExtensionsSettingsView: View {
                 ) {
                     Button("Choose…") { showsImport = true }
                 }
+            } header: {
+                Text("Add Extensions")
+            } footer: {
+                Text("Klar runs Chrome extensions rather than Safari extensions. If a Mac app has a Chrome extension too, install it from the Chrome Web Store")
             }
 
             Section("Apps and Password Managers") {
