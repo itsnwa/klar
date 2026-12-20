@@ -593,13 +593,24 @@ class WebViewConfiguration {
     // takes the site from the message's frame info rather than the page, and
     // sends fill commands back to that frame via `evaluateJavaScript`.
     private func addAutofillBridgeScript(to configuration: WKWebViewConfiguration) {
-        let script = #"""
+        let userScript = WKUserScript(
+            source: Self.autofillScript,
+            injectionTime: .atDocumentEnd,
+            forMainFrameOnly: false
+        )
+        configuration.userContentController.addUserScript(userScript)
+    }
+
+    /// The autofill content script, in the page's world of every frame
+    /// (above). `klar signin` runs it again in a world of its own
+    /// (`CommandLineSignIns.world`), out of the page's reach, to fill there.
+    static let autofillScript = #"""
         (function() {
             'use strict';
             if (window.__klarAutofillInstalled) return;
             window.__klarAutofillInstalled = true;
 
-            const KEY_GLYPH = \#(Self.autofillKeyGlyph);
+            const KEY_GLYPH = \#(WebViewConfiguration.autofillKeyGlyph);
 
             function isPasswordField(input) {
                 return (input.type || '').toLowerCase() === 'password';
@@ -1277,14 +1288,6 @@ class WebViewConfiguration {
             };
         })();
         """#
-
-        let userScript = WKUserScript(
-            source: script,
-            injectionTime: .atDocumentEnd,
-            forMainFrameOnly: false
-        )
-        configuration.userContentController.addUserScript(userScript)
-    }
 
     /// The key.fill symbol for the autofill script's key icon, as a JS object
     /// literal: its alpha mask at 3x, cropped to the glyph, or `null` if the

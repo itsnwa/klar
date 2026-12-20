@@ -378,23 +378,28 @@ extension CommandLineMethods {
         }
     }
 
-    /// Calls a function of the autofill script's in the tab's main frame.
-    /// With a host in the payload, only while the page is still on it: the
-    /// check is Klar's own, in the same task as the call, since a page of
-    /// another site could have put its own `__klarAutofill` there (the
-    /// script steps aside for one that's already defined) and skip the
-    /// script's check. The page can't change `window.location`, nor shadow
-    /// `window` (both unforgeable).
+    /// Calls a function of the autofill script's in the tab's main frame,
+    /// in sign-in's own world (`CommandLineSignIns.world`), the script run
+    /// there first if this document doesn't have it in that world yet.
+    /// Nothing the page's scripts define takes part: in the page's world, a
+    /// page of another site the tab went to during Touch ID could replace
+    /// `__klarAutofill`, a builtin the check uses, or the payload's `host`
+    /// (WebKit assigns the arguments' properties, so a getter on
+    /// `Object.prototype` wins).
     private func callAutofill(_ function: String, _ payload: [String: Any]?, in tab: BrowserTab,
                               webView: WKWebView) async throws -> [String: Any] {
         let script = """
-            if (payload && payload.host && window.location.hostname.toLowerCase() !== payload.host) return { error: 'navigated' };
-            return window.__klarAutofill && window.__klarAutofill.\(function) ? window.__klarAutofill.\(function)(payload) : null;
+            if (!window.__klarAutofillInstalled) {
+            \(WebViewConfiguration.autofillScript)
+            }
+            if (payload && payload.host && window.location.hostname !== payload.host) return { error: 'navigated' };
+            return window.__klarAutofill.\(function)(payload);
             """
         let arguments: [String: Any] = ["payload": payload ?? NSNull()]
         let result = try await untilDialog(tab) {
             do {
-                return try await webView.callAsyncJavaScript(script, arguments: arguments, in: nil, contentWorld: .page)
+                return try await webView.callAsyncJavaScript(script, arguments: arguments, in: nil,
+                                                             contentWorld: CommandLineSignIns.world)
             } catch {
                 throw CommandLineError("script_error", "The page didn't run Klar's autofill.")
             }

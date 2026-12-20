@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import WebKit
 
 /// What keeps `klar signin` from handing a program the secrets it fills.
 ///
@@ -24,6 +25,12 @@ import Observation
 @Observable
 final class CommandLineSignIns {
     static let shared = CommandLineSignIns()
+
+    /// Where `klar signin` finds and fills the form: a world of its own,
+    /// with the autofill script run again in it, which the page's scripts
+    /// can't reach (its builtins, the payload carrying the password, the
+    /// check of where the page is) and commands can't run scripts in
+    static let world = WKContentWorld.world(name: "klar-signin")
 
     struct Approval: Codable, Hashable, Identifiable {
         /// The site's host, without `www.` (`PasswordManager.normalize`)
