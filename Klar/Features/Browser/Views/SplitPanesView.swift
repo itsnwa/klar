@@ -533,28 +533,50 @@ private struct UnresponsivePane: View {
 }
 
 /// An extension controlling the page through chrome.debugger
-/// (`BrowserTab.controllingExtension`), or a program through the `klar`
-/// command (`controllingCommandLine`): a bar at the pane's top saying so,
+/// (`BrowserTab.controllingExtension`), a program through the `klar`
+/// command (`controllingCommandLine`), or `klar record` recording what the
+/// person does (`recordingCommandLine`): a bar at the pane's top saying so,
 /// with Stop, which lets go of every tab the extension controls
-/// (`ExtensionDebuggerCompatibility.stopControlling`), or of this tab for
-/// every program (`CommandLineControl.stop`). Only in the hierarchy while it
-/// shows; the page takes clicks everywhere else.
+/// (`ExtensionDebuggerCompatibility.stopControlling`), of this tab for
+/// every program (`CommandLineControl.stop`), or ends the recording
+/// (`CommandLineFlowRecorder.stop`). Only in the hierarchy while it shows;
+/// the page takes clicks everywhere else.
 private struct ControlBar: View {
     @ObservedObject var tab: BrowserTab
 
-    private var controller: String? {
-        tab.controllingExtension ?? tab.controllingCommandLine
+    private enum State: Equatable {
+        case controlling(String)
+        case recording(String)
+    }
+
+    private var state: State? {
+        if let name = tab.controllingExtension ?? tab.controllingCommandLine { return .controlling(name) }
+        if let name = tab.recordingCommandLine { return .recording(name) }
+        return nil
     }
 
     var body: some View {
         ZStack {
-            if let name = controller {
+            if let state {
                 HStack(spacing: 8) {
-                    Image(systemName: "cursorarrow.motionlines")
-                        .foregroundStyle(.secondary)
-                    Text("\(name) is controlling this tab")
-                        .lineLimit(1)
+                    switch state {
+                    case .controlling(let name):
+                        Image(systemName: "cursorarrow.motionlines")
+                            .foregroundStyle(.secondary)
+                        Text("\(name) is controlling this tab")
+                            .lineLimit(1)
+                    case .recording(let name):
+                        Image(systemName: "record.circle")
+                            .foregroundStyle(.red)
+                            .symbolEffect(.pulse, options: .repeating)
+                        Text("Recording your clicks and typing for \(name)")
+                            .lineLimit(1)
+                    }
                     Button("Stop") {
+                        if case .recording = state {
+                            CommandLineFlowRecorder.shared.stop(tab.id)
+                            return
+                        }
                         if tab.controllingExtension != nil {
                             ExtensionManager.shared.extensionDebugger.stopControlling(tab.id)
                         }
@@ -576,7 +598,7 @@ private struct ControlBar: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .animation(.spring(response: 0.35, dampingFraction: 0.85), value: controller)
+        .animation(.spring(response: 0.35, dampingFraction: 0.85), value: state)
     }
 }
 

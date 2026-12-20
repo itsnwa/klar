@@ -198,6 +198,10 @@ class TabWebViewCoordinator: NSObject, ObservableObject, WKNavigationDelegate, W
         if tab.controllingCommandLine != nil {
             CommandLineRecorder.shared.attach(webView, to: tab.id)
         }
+        // A tab `klar record` records: from its first document
+        if tab.recordingCommandLine != nil {
+            CommandLineFlowRecorder.shared.attach(webView, to: tab.id)
+        }
         pageIconLoader.onIcon = { [weak self] favicon, url in
             self?.showPageIcon(favicon, for: url)
         }
@@ -1320,7 +1324,7 @@ class TabWebViewCoordinator: NSObject, ObservableObject, WKNavigationDelegate, W
         // A navigation: the open tab goes along, unless it started it
         lastHistoryItem = webView.backForwardList.currentItem
         tab.didNavigate()
-        ExtensionManager.shared.extensionDebugger.documentDidCommit(in: tab)
+        DevToolsProtocol.shared.documentDidCommit(in: tab)
     }
 
     /// A content rule list acted on one of the page's loads: WebKit's private

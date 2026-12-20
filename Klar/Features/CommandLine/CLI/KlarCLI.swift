@@ -83,10 +83,24 @@ nonisolated enum KlarCLI {
     /// `--timeout` runs out
     private static func follow(_ request: KlarCLICommands.Request, options: GlobalOptions, connection: Connection) throws -> Int32 {
         var params = request.params
+        var method = request.method
         let deadline = options.timeout.map { Date().addingTimeInterval($0) }
         var isFirst = true
         while true {
-            let response = try connection.ask(request.method, params: params, options: options)
+            let response = try connection.ask(method, params: params, options: options)
+            if let followMethod = request.followMethod, method != followMethod {
+                // Sent once; from now on only what's new is asked for, with
+                // what applies to any command
+                let status = output(response, request: request, options: options)
+                fflush(stdout)
+                if status != 0 { return status }
+                method = followMethod
+                params = params.filter { CommandLineCatalog.globalParameters.contains($0.key) }
+                let data = (response["result"] as? [String: Any])?["data"] as? [String: Any]
+                if let next = data?["next"] as? Int { params["since"] = next }
+                isFirst = false
+                continue
+            }
             let data = (response["result"] as? [String: Any])?["data"] as? [String: Any]
             let isEmpty = (data?["entries"] as? [Any])?.isEmpty ?? false
             if isFirst || !isEmpty || response["error"] != nil {

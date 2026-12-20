@@ -5,7 +5,12 @@
       {
         "symbol": "terminal",
         "title": "Klar from the command line",
-        "detail": "Turn on Settings › General › Command Line and coding agents like Claude Code and Codex can open pages in Klar, read them, click, type, answer dialogs, upload and download files, read the console and requests, take screenshots, and work with a site’s cookies and storage or save its sign-ins to sign in again later, with the klar command or as MCP tools, signed in as you, in tabs that show they’re controlled, with a button to stop them."
+        "detail": "Turn on Settings › General › Command Line and coding agents like Claude Code and Codex can open pages in Klar, read them, click, type, answer dialogs, upload and download files, read the console and requests, take screenshots, and work with a site’s cookies and storage or save its sign-ins to sign in again later, run many steps in one go, and repeat what you show them once, with the klar command or as MCP tools, signed in as you, in tabs that show they’re controlled, with a button to stop them."
+      },
+      {
+        "symbol": "curlybraces",
+        "title": "Userscripts",
+        "detail": "Add userscripts with klar userscript add to change how sites look and work, and switch them on or off in Settings › General; they run in the pages they name, never in private tabs."
       }
     ],
     "improvements": [

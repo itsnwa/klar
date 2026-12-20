@@ -80,6 +80,11 @@ class BrowserTab: ObservableObject, Identifiable, Equatable, Codable {
     /// `CommandLineControl`. Not saved.
     @Published var controllingCommandLine: String?
 
+    /// The program recording what the person does in the page with
+    /// `klar record`, by name: its pane says so, with Stop (`ControlBar`).
+    /// Set by `CommandLineFlowRecorder`. Not saved.
+    @Published var recordingCommandLine: String?
+
     /// What the page's badge says (the Badging API, from the page or its
     /// site's service worker; WebNotifications): a count or a dot on the
     /// tab's row and pinned tile. Cleared as the tab loads another document;

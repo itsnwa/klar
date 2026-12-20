@@ -143,6 +143,8 @@ struct GeneralSettingsView: View {
             }
 
             CommandLineSettingsSection(settingsManager: settingsManager)
+
+            UserscriptsSettingsSection()
         }
         .onAppear {
             checkDefaultBrowserStatus()

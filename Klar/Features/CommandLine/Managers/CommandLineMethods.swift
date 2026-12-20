@@ -7,8 +7,9 @@ import AppKit
 /// lists them. Klar's own (windows, tabs, spaces, history) are in
 /// `CommandLineMethods+Klar`, a page's in `CommandLineMethods+Page`, and
 /// what happens around a page (dialogs, files, downloads, console, network)
-/// in `CommandLineMethods+Activity`, and what sites keep (cookies, storage,
-/// saved sign-ins) in `CommandLineMethods+Storage`.
+/// in `CommandLineMethods+Activity`, what sites keep (cookies, storage,
+/// saved sign-ins) in `CommandLineMethods+Storage`, and the DevTools
+/// protocol in `CommandLineMethods+DevTools`.
 @MainActor
 final class CommandLineMethods {
     static let shared = CommandLineMethods()
@@ -99,6 +100,9 @@ final class CommandLineMethods {
         registerPageMethods()
         registerActivityMethods()
         registerStorageMethods()
+        registerDevToolsMethods()
+        registerFlowMethods()
+        registerUserscriptMethods()
         register("methods") { [unowned self] request in
             self.listMethods(request)
         }
@@ -276,7 +280,17 @@ final class CommandLineMethods {
 
 /// Values made safe for JSON: what Foundation can write, with anything else
 /// (dates, URLs, UUIDs, NaN) turned into text.
-enum JSONSafe {
+nonisolated enum JSONSafe {
+    /// A value as one line of JSON (text as it is, when it isn't JSON)
+    static func compact(_ value: Any?) -> String {
+        let safe = self.value(value)
+        if let string = safe as? String { return string }
+        guard JSONSerialization.isValidJSONObject(safe),
+              let data = try? JSONSerialization.data(withJSONObject: safe, options: [.sortedKeys, .withoutEscapingSlashes])
+        else { return String(describing: safe) }
+        return String(decoding: data, as: UTF8.self)
+    }
+
     static func value(_ value: Any?) -> Any {
         switch value {
         case nil, is NSNull: return NSNull()

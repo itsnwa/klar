@@ -158,6 +158,12 @@ class WebViewConfiguration {
             ChromeWebStoreButton.install(on: configuration)
         }
 
+        // The person's userscripts (klar userscript add), in the pages they
+        // match; never in private tabs
+        if dataStore.isPersistent {
+            Userscripts.shared.install(on: configuration)
+        }
+
         return configuration
     }
 

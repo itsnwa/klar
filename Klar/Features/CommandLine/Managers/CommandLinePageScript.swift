@@ -28,6 +28,112 @@ enum CommandLinePageScript {
         "if (!globalThis.__klarCLI) {\n\(library)\n}\nreturn await globalThis.__klarCLI.\(method)(...args);"
     }
 
+    /// `klar record`'s script, in the main frame of each document of the
+    /// tab while it records (`CommandLineFlowRecorder`): it posts what the
+    /// person does to `handler` as steps, each element by `selectorFor`.
+    /// Clicks on controls, a field's text once it's done (a secret's
+    /// left out: only its kind), a menu's choice, a checkbox's state, and
+    /// Enter, Escape and arrow keys; each document's address as it loads.
+    /// Only the person's own events (`isTrusted`).
+    static func recorderScript(handler: String) -> String {
+        "if (!globalThis.__klarCLI) {\n\(library)\n}\n" + recorder.replacingOccurrences(of: "HANDLER", with: handler)
+    }
+
+    private static let recorder = #"""
+    (() => {
+      if (globalThis.__klarRecording || window.top !== window) return;
+      globalThis.__klarRecording = true;
+      const cli = globalThis.__klarCLI;
+      const post = (message) => { try { globalThis.webkit.messageHandlers.HANDLER.postMessage(message); } catch {} };
+      const selectorOf = (element) => { try { return cli.selectorFor(element); } catch { return null; } };
+      const fieldOf = (target) => {
+        const element = target && target.nodeType === 1 ? target : target?.parentElement;
+        if (!element) return null;
+        if (element.isContentEditable) return element.closest('[contenteditable]:not([contenteditable="false"])') || element;
+        if (element.localName === 'textarea') return element;
+        if (element.localName === 'input' && !['checkbox', 'radio', 'button', 'submit', 'reset', 'image', 'file', 'range', 'color'].includes(element.type)) return element;
+        return null;
+      };
+      const ACTIONABLE = 'a[href], button, input, select, textarea, label, summary, [role="button"], [role="link"], [role="tab"], '
+        + '[role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [role="option"], [role="checkbox"], [role="switch"], '
+        + '[role="radio"], [role="treeitem"], [onclick], [tabindex]:not([tabindex="-1"])';
+
+      // The field being typed in: its text is a step once it's done
+      let typing = null;
+      const finishTyping = () => {
+        if (!typing) return;
+        const { element, selector } = typing;
+        typing = null;
+        const secret = cli.secretKind(element);
+        const value = element.isContentEditable ? element.innerText : element.value;
+        post(secret ? { kind: 'step', action: 'fill', selector, secret } : { kind: 'step', action: 'fill', selector, value: String(value ?? '') });
+      };
+
+      post({ kind: 'load', url: location.href });
+
+      addEventListener('input', (event) => {
+        if (!event.isTrusted) return;
+        const field = fieldOf(event.composedPath()[0]);
+        if (!field) return;
+        if (typing && typing.element !== field) finishTyping();
+        if (!typing) {
+          const selector = selectorOf(field);
+          if (selector) typing = { element: field, selector };
+        }
+      }, true);
+
+      addEventListener('change', (event) => {
+        if (!event.isTrusted) return;
+        const element = event.composedPath()[0];
+        if (!element || element.nodeType !== 1) return;
+        if (element.localName === 'select') {
+          finishTyping();
+          const selector = selectorOf(element);
+          const values = Array.from(element.selectedOptions).map((option) => option.value || option.label);
+          if (selector) post({ kind: 'step', action: 'select', selector, values });
+        } else if (element.localName === 'input' && (element.type === 'checkbox' || element.type === 'radio')) {
+          finishTyping();
+          const selector = selectorOf(element);
+          if (selector) post({ kind: 'step', action: 'check', selector, checked: element.checked });
+        } else if (typing && typing.element === fieldOf(element)) {
+          finishTyping();
+        }
+      }, true);
+
+      addEventListener('click', (event) => {
+        if (!event.isTrusted || event.button !== 0) return;
+        const target = event.composedPath()[0];
+        const start = target && target.nodeType === 1 ? target : target?.parentElement;
+        if (!start) return;
+        const element = start.closest(ACTIONABLE) || start;
+        // Fields and menus are steps by what's typed or chosen; a click on
+        // a checkbox (or its label) by its change
+        if (fieldOf(element) || element.localName === 'select' || element.localName === 'option') return;
+        if (element.localName === 'input' && (element.type === 'checkbox' || element.type === 'radio')) return;
+        if (element.localName === 'label' && element.control && ['checkbox', 'radio'].includes(element.control.type)) return;
+        finishTyping();
+        const selector = selectorOf(element);
+        if (selector) post({ kind: 'step', action: event.detail >= 2 ? 'dblclick' : 'click', selector });
+      }, true);
+
+      addEventListener('keydown', (event) => {
+        if (!event.isTrusted || event.isComposing) return;
+        const keys = ['Enter', 'Escape', 'ArrowDown', 'ArrowUp', 'Tab'];
+        if (!keys.includes(event.key)) return;
+        const field = fieldOf(event.composedPath()[0]);
+        // Tab only moves on: what's typed is a step, the key isn't
+        if (event.key === 'Tab') { finishTyping(); return; }
+        if (event.key !== 'Enter' && event.key !== 'Escape' && !field) return;
+        finishTyping();
+        const chord = (event.metaKey ? 'Meta+' : '') + (event.ctrlKey ? 'Control+' : '') + (event.altKey ? 'Alt+' : '') + (event.shiftKey ? 'Shift+' : '') + event.key;
+        post({ kind: 'step', action: 'press', key: chord, selector: field ? selectorOf(field) : null });
+      }, true);
+
+      addEventListener('pagehide', finishTyping, true);
+      addEventListener('blur', (event) => { if (typing && event.composedPath()[0] === typing.element) finishTyping(); }, true);
+    })();
+    """#
+
     private static let library = #"""
     const VOID_TAGS = new Set(['script', 'style', 'noscript', 'template', 'head', 'meta', 'link', 'base', 'title']);
     const INTERACTIVE = new Set(['link', 'button', 'checkbox', 'radio', 'textbox', 'searchbox', 'combobox', 'listbox',
@@ -932,9 +1038,91 @@ enum CommandLinePageScript {
       return element.files ? Array.from(element.files).map((file) => file.name) : null;
     };
 
+    // MARK: Recording
+
+    // An ID a framework made up for the element (React's :r1:, ember123,
+    // long hashes), which won't be the same next time
+    const isGeneratedID = (id) => !id || id.length > 40 || /\d{3,}|[0-9a-f]{8,}|^(ember|react|ng-|mui|radix|headlessui|:r)|:/i.test(id);
+
+    const isUnique = (selector, element) => {
+      try {
+        const matches = matchAll(selector);
+        return matches.length === 1 && matches[0] === element;
+      } catch { return false; }
+    };
+
+    // A path of tags from the nearest ancestor with a lasting ID, as short
+    // as it can be while it finds only the element
+    const cssPath = (element) => {
+      const parts = [];
+      for (let node = element; node && node.nodeType === 1 && node !== document.documentElement; node = node.parentElement) {
+        if (node !== element && node.id && !isGeneratedID(node.id)) {
+          parts.unshift('#' + CSS.escape(node.id));
+          break;
+        }
+        let part = node.localName;
+        const parent = node.parentElement;
+        if (parent) {
+          const same = Array.from(parent.children).filter((child) => child.localName === node.localName);
+          if (same.length > 1) part += ':nth-of-type(' + (same.indexOf(node) + 1) + ')';
+        }
+        parts.unshift(part);
+        if (isUnique(parts.join(' > '), element)) break;
+      }
+      return parts.join(' > ');
+    };
+
+    // A selector for the element that finds it again on a later visit,
+    // when its refs and the page's generated classes have changed: a test
+    // ID, a lasting ID, its role and name, its label or placeholder, its
+    // name, its text, else a path of tags; the first that finds only it
+    const selectorFor = (element) => {
+      const candidates = [];
+      for (const attribute of ['data-testid', 'data-test-id', 'data-test']) {
+        const value = element.getAttribute(attribute);
+        if (value) candidates.push('testid=' + quote(value));
+      }
+      if (element.id && !isGeneratedID(element.id)) candidates.push('#' + CSS.escape(element.id));
+      const role = roleOf(element);
+      const name = role ? clean(nameOf(element, role)) : '';
+      if (role && name && name.length <= 80 && !name.includes('"')) candidates.push('role=' + role + '[name=' + quote(name) + ']');
+      const isField = ['input', 'select', 'textarea'].includes(element.localName) || element.isContentEditable;
+      if (isField) {
+        const label = clean(labelText(element));
+        if (label && label.length <= 80 && !label.includes('"')) candidates.push('label=' + quote(label));
+        const placeholder = clean(element.getAttribute('placeholder') || '');
+        if (placeholder && !placeholder.includes('"')) candidates.push('placeholder=' + quote(placeholder));
+        if (element.getAttribute('name')) candidates.push(element.localName + '[name=' + JSON.stringify(element.getAttribute('name')) + ']');
+      } else {
+        const own = clean(element.innerText || element.textContent || '');
+        if (own && own.length <= 60 && !own.includes('"')) candidates.push('text=' + quote(own));
+        for (const attribute of ['aria-label', 'title', 'alt']) {
+          const value = element.getAttribute(attribute);
+          if (value && !value.includes('"')) candidates.push(element.localName + '[' + attribute + '=' + JSON.stringify(value) + ']');
+        }
+        const href = element.getAttribute('href');
+        if (element.localName === 'a' && href && !href.startsWith('javascript:') && href.length <= 200) candidates.push('a[href=' + JSON.stringify(href) + ']');
+      }
+      for (const candidate of candidates) if (isUnique(candidate, element)) return candidate;
+      return cssPath(element);
+    };
+
+    // What a field's value is, if it's a secret: a password, a one-time
+    // code, a card's number or code
+    const secretKind = (element) => {
+      if (!isPasswordLike(element)) return null;
+      const hints = ((element.getAttribute('autocomplete') || '') + ' ' + (element.name || '') + ' ' + (element.id || '')).toLowerCase();
+      if (/one-time-code|\botp\b/.test(hints)) return 'code';
+      if (/cc-number/.test(hints)) return 'card';
+      if (/cc-csc|cvc|cvv/.test(hints)) return 'cvc';
+      if (/\bpin\b/.test(hints)) return 'pin';
+      return 'password';
+    };
+
     globalThis.__klarCLI = {
       snapshot, target, prepareTyping, focusedField, setValue, fieldValueIs, valueOf, selectOptions, checkState, clickElement, focusElement,
       scrollIntoView, scrollPage, get, is, find, text, links, exists, hasText, elementAt, pageInfo, fileInput, fileNames,
+      selectorFor, secretKind,
     };
     """#
 }

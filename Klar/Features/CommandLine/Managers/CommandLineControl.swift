@@ -14,7 +14,8 @@ import AppKit
 ///   says so with Stop (`BrowserTab.controllingCommandLine`), and its web
 ///   view stays in its window in the background, so clicks, keys and
 ///   screenshots work there. Control ends a minute after the last command,
-///   on Stop, or when the tab closes.
+///   on Stop, or when the tab closes, and with it what was kept for the
+///   tab (console and requests, held dialogs, DevTools sessions).
 @MainActor
 final class CommandLineControl {
     static let shared = CommandLineControl()
@@ -166,6 +167,7 @@ final class CommandLineControl {
         if controls.removeValue(forKey: tabID) != nil {
             CommandLineDialogs.shared.handOver(tabID, toPerson: dialogsToPerson)
             CommandLineRecorder.shared.stopRecording(tabID)
+            CommandLineDevTools.shared.release(tabID)
         }
         if let tab = BrowserWindowSession.allTabs.first(where: { $0.id == tabID }), tab.controllingCommandLine != nil {
             tab.controllingCommandLine = nil

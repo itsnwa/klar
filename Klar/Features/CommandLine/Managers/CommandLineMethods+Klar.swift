@@ -339,7 +339,7 @@ extension CommandLineMethods {
         return !tab.isLoading
     }
 
-    private func bringForward(_ session: BrowserWindowSession) {
+    func bringForward(_ session: BrowserWindowSession) {
         NSApp.activate()
         session.window?.makeKeyAndOrderFront(nil)
     }

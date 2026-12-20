@@ -271,7 +271,7 @@ final class ExtensionBrowserBridge {
         pendingChanges.removeValue(forKey: ObjectIdentifier(tab))
         controller.didCloseTab(tab, windowIsClosing: windowIsClosing)
         ExtensionManager.shared.extensionPages.tabDidClose(tab.browserTab.id)
-        ExtensionManager.shared.extensionDebugger.tabDidClose(tab.browserTab.id)
+        DevToolsProtocol.shared.tabDidClose(tab.browserTab.id)
         ExtensionManager.shared.extensionIdentity.tabDidClose(tab.browserTab.id)
     }
 

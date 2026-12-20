@@ -189,6 +189,23 @@ nonisolated enum KlarCLISkill {
           (then `open` or `reload` the site). Don't commit or print these files, and only save sign-ins the person
           asked you to keep.
 
+        ## Scripts, flows and DevTools
+
+        - For many steps in one go, write a script and run it: `\(klar) script steps.js` (or `-e '…'`). It's JavaScript
+          with `await page.goto(url)`, `page.snapshot({interactive: true})`, `page.click(sel)`, `page.fill(sel, text)`,
+          `page.press('Enter')`, `page.waitForText(t)`, `page.text(sel)`, `page.eval(() => …)`, `page.screenshot()`,
+          `tabs.open(url)` for another tab, `console.log` for output; `\(klar) help script` lists it all. Actions
+          don't report changes unless given `{changes: true}`. The script's last value is printed.
+        - `\(klar) record start --wait` lets the person show you what to do in the tab (their bar says it's recording)
+          and saves it as a flow when they press Stop; `\(klar) flow run <flow>` does it again, each step waiting for
+          its element. Passwords and codes aren't recorded: `flow run <flow> --var password=-` reads one from standard
+          input. `flow show <flow> --script` turns one into a script to change.
+        - `\(klar) cdp Runtime.evaluate '{"expression": "1+1"}'` sends a DevTools Protocol command to the tab (Runtime,
+          DOM, Page, Input, Network events…); `\(klar) cdp events --follow` prints its events. Prefer the commands
+          above: this is for what they can't do.
+        - `\(klar) userscript add <file|url>` adds a userscript (a `// ==UserScript==` header with `@match`) that runs
+          in every matching page the person opens; Klar asks them first. Only add one when they ask for it.
+
         ## Tabs
 
         - Each session has its own tab: `open` reuses it, `open --new` or `tab new <url>` adds one. The session is

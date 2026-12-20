@@ -6,7 +6,7 @@ import WebKit
 /// also while its tab is in the background (its web view has to be in a
 /// window, `TabWebViewCoordinator.keepsWebViewInWindow`). Points are in the
 /// viewport's CSS pixels. Used by the extension debugger
-/// (`ExtensionDebuggerCompatibility`) and the `klar` command.
+/// (`DevToolsProtocol`) and the `klar` command.
 @MainActor
 enum WebViewInput {
     enum Failure: Error {

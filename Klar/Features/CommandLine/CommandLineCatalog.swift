@@ -397,6 +397,83 @@ nonisolated enum CommandLineCatalog {
             details: "Into the session's tab's profile, else the profile of the space in front. Reload or open the site afterwards.",
             params: [.string("path", "The file's absolute path.", required: true), tab]),
 
+        // The DevTools protocol
+        CommandLineMethodSpec(
+            "cdp.send", title: "DevTools command", effect: .destructive,
+            summary: "Send a Chrome DevTools Protocol command to the tab (Runtime.evaluate, DOM.getDocument, Input.dispatchMouseEvent…)",
+            details: """
+            The subset Klar answers with WebKit: Runtime (evaluate, callFunctionOn, getProperties, addBinding…), \
+            Page (navigate, reload, captureScreenshot, getFrameTree, createIsolatedWorld, addScriptToEvaluateOnNewDocument, \
+            getLayoutMetrics, history), DOM by objectId (getContentQuads, getBoxModel, describeNode, resolveNode, \
+            getNodeForLocation, getDocument), Input (dispatchMouseEvent, dispatchKeyEvent, insertText), Target and \
+            Browser.getVersion; the main frame only. The session's DevTools session in the tab keeps what it's given \
+            (domains enabled, worlds, bindings) while a program controls the tab, a minute after the last command. \
+            Prefer the page tools; this is for what they don't do. Events come with cdp_events.
+            """,
+            params: [.string("method", "The command, Domain.method.", required: true),
+                     .object("params", "Its parameters."), tab]),
+        CommandLineMethodSpec(
+            "cdp.events", title: "DevTools events", effect: .reads,
+            summary: "The DevTools events of the session's DevTools session in the tab (Page.loadEventFired, Runtime.bindingCalled…)",
+            details: "Only after a domain is enabled (cdp_send Page.enable, Runtime.enable). Pass a previous answer's next as since for only new ones.",
+            params: [.string("filter", "Only events whose name matches: Page.*, or a part of it."),
+                     .integer("since", "Only those after this number (a previous answer's next, or cdp_send's)."),
+                     .integer("limit", "At most this many, the newest."),
+                     .boolean("full", "Don't cut long events short in the text."),
+                     .boolean("clear", "Forget the events so far."), tab]),
+
+        // Recording flows
+        CommandLineMethodSpec(
+            "record.start", title: "Record a flow", effect: .changes,
+            summary: "Record what the person does in the tab (clicks, typing, choices) as a flow's steps",
+            details: """
+            The tab is shown and says it's recording; ask the person to do what the flow should do, then call \
+            record_stop. Passwords, one-time codes and card numbers aren't kept: their steps name a variable.
+            """,
+            params: [.string("name", "The flow's name."),
+                     .boolean("show", "Bring Klar to the front with the tab (true unless false)."), tab]),
+        CommandLineMethodSpec(
+            "record.stop", title: "Stop recording", effect: .changes,
+            summary: "End the session's recording (or the tab's) and give its steps",
+            details: "The klar command saves them as a flow (klar record stop); here they're only given.",
+            params: [tab]),
+        CommandLineMethodSpec(
+            "record.status", title: "Recordings", effect: .reads,
+            summary: "What's being recorded, and recordings stopped on the tab's bar that wait for record_stop"),
+        CommandLineMethodSpec(
+            "record.cancel", title: "Drop a recording", effect: .changes,
+            summary: "End the session's recording (or the tab's) without keeping it", params: [tab]),
+
+        // Userscripts
+        CommandLineMethodSpec(
+            "userscripts.list", title: "List userscripts", effect: .reads,
+            summary: "The person's userscripts, whether each is on, and where it runs"),
+        CommandLineMethodSpec(
+            "userscripts.show", title: "Show a userscript", effect: .reads,
+            summary: "A userscript's header, where it runs, and its file (its source with source)",
+            params: [userscript, .boolean("source", "Give its source too.")]),
+        CommandLineMethodSpec(
+            "userscripts.add", title: "Add a userscript", effect: .destructive,
+            summary: "Add a userscript (JavaScript with a // ==UserScript== header), or a new version of one",
+            details: """
+            It runs in every tab that isn't private whose address its @match or @include names, from each page's next \
+            load. Klar asks the person first, in Klar: add one only when they asked for it. Headers: @name, @match, \
+            @include, @exclude, @exclude-match, @run-at (document-start, document-end, document-idle), @noframes, \
+            @inject-into (page, content), @grant (GM_addStyle, GM_info, unsafeWindow, GM_setValue/getValue/deleteValue/listValues and GM.*).
+            """,
+            params: [.string("source", "The script's source, header included.", required: true),
+                     .string("url", "Where it came from, if from the web."),
+                     .boolean("enabled", "Switched on (true unless false: false adds it switched off, without asking).")]),
+        CommandLineMethodSpec(
+            "userscripts.remove", title: "Remove a userscript", effect: .destructive,
+            summary: "Remove a userscript and what it kept", params: [userscript]),
+        CommandLineMethodSpec(
+            "userscripts.enable", title: "Switch on a userscript", effect: .destructive,
+            summary: "Switch a userscript on (Klar asks the person first)", params: [userscript]),
+        CommandLineMethodSpec(
+            "userscripts.disable", title: "Switch off a userscript", effect: .changes,
+            summary: "Switch a userscript off, keeping it", params: [userscript]),
+
         CommandLineMethodSpec(
             "methods", title: "List methods", effect: .reads,
             summary: "List the methods Klar answers",
@@ -407,6 +484,7 @@ nonisolated enum CommandLineCatalog {
     private static let cookieDomain = Param.string(
         "domain", "Another site's cookies, by domain (example.com): those for it, its subdomains, and domain cookies of the domains above it. "
             + "Without it, the site of the tab's page.")
+    private static let userscript = Param.string("script", "The userscript: its ID or name (userscripts_list).", required: true)
     private static let storageKind = Param.string("kind", "Which storage.", required: true, values: ["local", "session"])
 
     private static let networkFilters: [Param] = [
@@ -431,7 +509,7 @@ nonisolated struct CommandLineMethodSpec: Sendable {
 
     struct Param: Sendable {
         enum Kind: String, Sendable {
-            case string, integer, number, boolean, strings
+            case string, integer, number, boolean, strings, object
         }
 
         let name: String
@@ -459,6 +537,10 @@ nonisolated struct CommandLineMethodSpec: Sendable {
 
         static func boolean(_ name: String, _ description: String) -> Param {
             Param(name: name, kind: .boolean, description: description)
+        }
+
+        static func object(_ name: String, _ description: String, required: Bool = false) -> Param {
+            Param(name: name, kind: .object, description: description, required: required)
         }
 
         var schema: [String: Any] {
@@ -511,7 +593,7 @@ nonisolated struct CommandLineMethodSpec: Sendable {
     /// Whether it reaches the web (a page, or a tab loading one)
     var reachesWeb: Bool {
         name.hasPrefix("page.") || name == "tabs.open" || name == "dialog.accept" || name == "dialog.dismiss"
-            || name.hasPrefix("cookies.") || name.hasPrefix("storage.") || name.hasPrefix("state.")
+            || name.hasPrefix("cookies.") || name.hasPrefix("storage.") || name.hasPrefix("state.") || name.hasPrefix("cdp.")
     }
 
     /// The method's parameters as a JSON Schema

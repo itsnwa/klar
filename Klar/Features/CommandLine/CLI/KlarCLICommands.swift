@@ -13,6 +13,9 @@ nonisolated enum KlarCLICommands {
         /// Asked again and again for what's new (`--follow`), the answer's
         /// `next` as the next `since`, until interrupted or `--timeout`
         var follows = false
+        /// What's asked again when following, if not the method itself:
+        /// `cdp <Method> --follow` sends once, then follows the events
+        var followMethod: String?
     }
 
     enum Group: String, CaseIterable, Sendable {
@@ -23,6 +26,7 @@ nonisolated enum KlarCLICommands {
         case activity = "Dialogs, files, console and network"
         case storage = "Cookies, storage and sign-ins"
         case pictures = "Pictures"
+        case automation = "Scripts, flows, userscripts and DevTools"
         case more = "More"
     }
 
@@ -103,6 +107,32 @@ nonisolated enum KlarCLICommands {
         let folder = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("klar", isDirectory: true)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         return folder.appendingPathComponent("\(prefix)-\(formatter.string(from: Date())).\(ext)").path
+    }
+
+    /// A userscript's source: a file, an address (fetched here, so Klar
+    /// gets only the text), or standard input
+    private static func userscriptSource(_ place: String) throws -> String {
+        let data: Data
+        if place == "-" {
+            data = FileHandle.standardInput.readDataToEndOfFile()
+        } else if place.hasPrefix("https://") || place.hasPrefix("http://") {
+            guard let url = URL(string: place), let fetched = try? Data(contentsOf: url) else {
+                throw CommandLineError("failed", "Couldn't fetch \(place).")
+            }
+            data = fetched
+        } else {
+            let path = KlarCLI.absolutePath(place)
+            guard let read = FileManager.default.contents(atPath: path) else {
+                throw CommandLineError.usage("Couldn't read \(path).")
+            }
+            data = read
+        }
+        guard data.count <= 5 << 20 else { throw CommandLineError.usage("That's more than 5 MB: not a userscript.") }
+        let source = String(decoding: data, as: UTF8.self)
+        guard source.contains("==UserScript==") else {
+            throw CommandLineError.usage("\(place) isn't a userscript: it has no // ==UserScript== header.")
+        }
+        return source
     }
 
     /// A line from standard input, without its line break
@@ -740,6 +770,91 @@ nonisolated enum KlarCLICommands {
             return Request(method: "page.pdf", savesFile: values.first ?? defaultFile("page", "pdf"))
         },
 
+        // Scripts, flows, userscripts and DevTools
+        Command(names: ["cdp"], usage: "cdp <Domain.method> [<json>|-] [--follow] | cdp events [--filter Page.*] [--limit N] [--follow] [--full] [--clear]",
+                summary: "Send a Chrome DevTools Protocol command to the tab, or read its events", group: .automation,
+                details: """
+                cdp Runtime.evaluate '{"expression":"document.title","returnByValue":true}'
+                cdp Page.enable --follow       send, then print its events as they come (Ctrl-C or --timeout to stop)
+                cdp events --filter 'Page.*'   the events so far
+                The session's DevTools session in the tab keeps what it's given (domains, worlds, bindings,
+                scripts for new documents) while the tab is controlled: a minute after the last command.
+                Klar answers a subset with WebKit, in the main frame only: Runtime (evaluate, callFunctionOn,
+                getProperties, releaseObject, addBinding), Page (navigate, reload, stopLoading, captureScreenshot,
+                getFrameTree, getLayoutMetrics, createIsolatedWorld, addScriptToEvaluateOnNewDocument,
+                getNavigationHistory, navigateToHistoryEntry), DOM by objectId (getContentQuads, getBoxModel,
+                scrollIntoViewIfNeeded, describeNode, resolveNode, getNodeForLocation, getDocument), Input
+                (dispatchMouseEvent, dispatchKeyEvent, insertText), Target.getTargetInfo and Browser.getVersion.
+                """, brief: "cdp <Domain.method> [<json>] | cdp events") { parser, _ in
+            let follows = parser.flag("-f", "--follow")
+            var params: [String: Any] = [:]
+            if let filter = parser.option("--filter") { params["filter"] = filter }
+            if let limit = try parser.int("--limit") { params["limit"] = limit }
+            let full = parser.flag("--full")
+            let clear = parser.flag("--clear")
+            let values = try positionals(&parser, 1...2, "cdp <Domain.method> [<json>]")
+            if values[0] == "events" {
+                guard values.count == 1 else { throw CommandLineError.usage("cdp events takes no other arguments.") }
+                if full { params["full"] = true }
+                if clear { params["clear"] = true }
+                return Request(method: "cdp.events", params: params, follows: follows)
+            }
+            let method = values[0]
+            guard method.split(separator: ".").count == 2 else {
+                throw CommandLineError.usage("“\(method)” isn't a DevTools command: name one as Domain.method (Runtime.evaluate).")
+            }
+            var send: [String: Any] = ["method": method]
+            if values.count == 2 {
+                let text = values[1] == "-" ? String(decoding: FileHandle.standardInput.readDataToEndOfFile(), as: UTF8.self) : values[1]
+                guard let object = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any] else {
+                    throw CommandLineError.usage("The parameters aren't a JSON object: \(text)")
+                }
+                send["params"] = object
+            }
+            var request = Request(method: "cdp.send", params: send, follows: follows)
+            if follows { request.followMethod = "cdp.events" }
+            return request
+        },
+
+        Command(names: ["userscript", "userscripts"],
+                usage: "userscript [list | add <file|url|-> [--disabled] | show <script> [--source] | remove <script> | enable <script> | disable <script>]",
+                summary: "Add, list and switch userscripts, which run in the pages they match", group: .automation,
+                details: """
+                userscript add wider.user.js       add a script (or a new version of one): Klar asks the person first
+                userscript add https://…/x.user.js  from the web
+                userscript list                    each with whether it's on and where it runs
+                userscript disable <script>        switch it off (enable asks the person again)
+                A userscript is JavaScript with a // ==UserScript== header: @name, @match https://example.com/*
+                (or @include globs), @exclude, @run-at document-start|document-end|document-idle, @noframes,
+                @inject-into page|content, @grant GM_addStyle, GM_setValue/getValue/deleteValue/listValues (kept
+                by Klar), GM_info, unsafeWindow. It runs in every tab that isn't private, from each matching
+                page's next load; Settings › General lists them too. Kept in Klar's support folder (Userscripts).
+                """, brief: "userscript [list|add|show|remove|enable|disable]") { parser, _ in
+            let disabled = parser.flag("--disabled")
+            let showsSource = parser.flag("--source")
+            var values = try positionals(&parser, 0...2, "userscript [list|add <file|url>|show|remove|enable|disable <script>]")
+            let action = values.isEmpty ? "list" : values.removeFirst()
+            switch action {
+            case "list", "ls":
+                guard values.isEmpty else { throw CommandLineError.usage("userscript list takes no arguments.") }
+                return Request(method: "userscripts.list")
+            case "add", "install", "update":
+                guard let place = values.first else { throw CommandLineError.usage("Name the script's file or address: userscript add <file|url>") }
+                var params: [String: Any] = ["source": try userscriptSource(place)]
+                if place.hasPrefix("https://") || place.hasPrefix("http://") { params["url"] = place }
+                if disabled { params["enabled"] = false }
+                return Request(method: "userscripts.add", params: params)
+            case "show", "remove", "rm", "enable", "disable":
+                guard let name = values.first else { throw CommandLineError.usage("Name the userscript: userscript \(action) <script>") }
+                let method = action == "rm" ? "userscripts.remove" : "userscripts." + action
+                var params: [String: Any] = ["script": name]
+                if action == "show", showsSource { params["source"] = true }
+                return Request(method: method, params: params)
+            default:
+                throw CommandLineError.usage("userscript takes list, add, show, remove, enable or disable.")
+            }
+        },
+
         // More
         Command(names: ["status"], usage: "status", summary: "Klar's version and windows, and this session", group: .more) { parser, _ in
             _ = try positionals(&parser, 0...0, "status")
@@ -763,18 +878,72 @@ nonisolated enum KlarCLICommands {
         "notes": { arguments, options in try KlarCLINotes.run(arguments, options: &options) },
         "skills": { arguments, options in try KlarCLISkill.run(arguments, options: options) },
         "mcp": { arguments, options in try KlarMCP.run(arguments, options: options) },
+        "script": { arguments, options in try KlarCLIScript.run(arguments, options: &options) },
+        "record": { arguments, options in try KlarCLIFlows.record(arguments, options: &options) },
+        "flow": { arguments, options in try KlarCLIFlows.flow(arguments, options: &options) },
     ]
 
-    private static let localHelp: [(usage: String, brief: String, summary: String)] = [
+    private static let localHelp: [(usage: String, brief: String, summary: String, group: Group)] = [
         ("batch [--bail] [<command>…]", "batch [<command>…]",
-         "Run commands one after another, from the arguments or a line each on standard input"),
+         "Run commands one after another, from the arguments or a line each on standard input", .more),
         ("call <method> [<json>|-]", "call <method> [<json>]",
-         "Call one of Klar's methods with parameters as JSON (`methods <method>` shows what it takes)"),
+         "Call one of Klar's methods with parameters as JSON (`methods <method>` shows what it takes)", .more),
         ("mcp [install|remove|status|config] [--agent claude-code|codex] [--project]", "mcp [install|status]",
-         "Serve Klar's methods as MCP tools on standard input and output, or add that server to an agent"),
-        ("notes [add <text> | remove <n> | clear | --all] [--site S]", "notes [add|remove|clear]", "Notes you keep about a site, for next time"),
+         "Serve Klar's methods as MCP tools on standard input and output, or add that server to an agent", .more),
+        ("notes [add <text> | remove <n> | clear | --all] [--site S]", "notes [add|remove|clear]", "Notes you keep about a site, for next time", .more),
         ("skills [install|remove|status|show] [--agent claude-code|codex|general] [--project]", "skills [install|status]",
-         "Teach a coding agent to use this command"),
+         "Teach a coding agent to use this command", .more),
+        (KlarCLIScript.usage, "script <file.js>",
+         "Run JavaScript that drives the page step by step (page.goto, page.click, page.fill…)", .automation),
+        (KlarCLIFlows.recordUsage, "record [start|stop|status]",
+         "Record what the person does in the tab as a flow to run again", .automation),
+        (KlarCLIFlows.flowUsage, "flow [list|show|run|remove]", "List, show and run recorded flows", .automation),
+    ]
+
+    /// More for `klar help <command>` about a local command
+    private static let localDetails: [String: String] = [
+        "script": """
+        The script is the body of an async function: `await` and `return` work, and what it returns is printed.
+        Each call waits for Klar and gives its value, or throws an Error with .code and .remedy.
+
+          page.goto(url)                 load it in the session's tab (opens one if it has none)
+          page.snapshot({interactive})   text, with refs to act on: page.click('@e3')
+          page.click(s) .dblclick(s) .hover(s) .fill(s, text) .type([s,] text) .press('Enter', 'Meta+A')
+          page.select(s, ...options) .check(s) .uncheck(s) .focus(s) .scroll('down') .scrollIntoView(s)
+          page.text([s]) .read() .links([pattern]) .get(what, s) .is(state, s) .count(s) .info() .url() .title()
+          page.wait(s | ms | {text, url, fn, load}) .waitForText(t) .waitForURL(u) .back() .forward() .reload()
+          page.eval(code | fn, ...args)  run in the page; a function is called with the arguments (JSON)
+          page.screenshot([path]) .pdf([path]) → the file's path; .console() .errors() .network() .cdp(method, params)
+          page.upload(s, ...files) .download(s | url) .dialog() .acceptDialog([text]) .dismissDialog()
+          tabs.open(url) → a page of a new tab; tabs.list(), tabs.use(page), tabs.close(page)
+          klar.call(method, params) → its data; klar.run('snapshot -i') → its text
+          console.log(...), sleep(ms), assert(value, message), args, file.write(path, text)
+
+        Actions skip the report of what changed unless given {changes: true}. Selectors are as for the
+        commands (@e3, CSS, text=…, role=button[name="…"], label=…). It runs in the command's process, with
+        nothing but this API: no network, no files but what it writes. The session and -t apply to `page`.
+        """,
+        "record": """
+          record start [<name>]   record the session's tab (or -t's, else the tab in front): it's shown, and its bar
+                                  says it's recording; the person does what the flow should do
+          record stop [<name>]    end it and save the flow (named after the site and time unless named)
+          record start --wait     wait until the person presses Stop on the tab's bar (or --timeout), then save
+          record status | cancel  what's being recorded; drop a recording without saving it
+        Recorded: clicks, what's typed once a field is done, menu choices, checkboxes, Enter and Escape, and
+        addresses loaded without a click. Each element by a selector that finds it on a later visit (a test ID,
+        its role and name, its label…). Passwords, one-time codes and card numbers aren't kept: the step names a
+        variable (${password}) for `flow run --var password=…`.
+        """,
+        "flow": """
+          flow list                    the saved flows
+          flow show <flow> [--script]  its steps, or the flow as a `script` to change by hand
+          flow run <flow|file.json>    do it again: each step waits for its element (--timeout, 15 s) first
+            --var name=value           a variable's value (name=- reads it from standard input)
+            --slow <ms>                wait between steps
+          flow remove <flow>
+        Flows are JSON in Klar's support folder (CommandLine/Flows), readable only by you: edit a step's
+        selector there, or put ${name} in a value or address to make it a variable.
+        """,
     ]
 
     /// Runs commands over one connection, stopping at the first failure
@@ -852,7 +1021,7 @@ nonisolated enum KlarCLICommands {
                 return lines.joined(separator: "\n")
             }
             if let found = localHelp.first(where: { $0.usage.hasPrefix(name + " ") || $0.usage == name }) {
-                return "Usage: \(command) \(found.usage)\n\n\(found.summary)."
+                return "Usage: \(command) \(found.usage)\n\n\(found.summary)." + (localDetails[name].map { "\n\n" + $0 } ?? "")
             }
             return "“\(name)” isn't a command. `\(command) help` lists them."
         }
@@ -878,7 +1047,7 @@ nonisolated enum KlarCLICommands {
         for group in Group.allCases {
             lines.append(group.rawValue + ":")
             lines += all.filter { $0.group == group }.map { row(brief($0), $0.summary) }
-            if group == .more { lines += localHelp.map { row($0.brief, $0.summary) } }
+            lines += localHelp.filter { $0.group == group }.map { row($0.brief, $0.summary) }
             lines.append("")
         }
         lines += [
