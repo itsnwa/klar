@@ -351,6 +351,12 @@ extension CommandLineMethods {
     /// page says back is kept to the names Klar knows, and its errors aren't
     /// passed on: the page has the secret.
     private func fillSignIn(_ payload: [String: Any], in tab: BrowserTab, webView: WKWebView) async throws -> [String] {
+        // Touch ID and the Passwords app take a while: the tab may have
+        // gone elsewhere meanwhile (checked again in the page)
+        guard let host = payload["host"] as? String, webView.url?.host()?.lowercased() == host else {
+            throw CommandLineError("navigated", "The page went to another site before Klar could fill it.",
+                                   remedy: "Run `klar signin` again on the sign-in page.")
+        }
         let result: [String: Any]
         do {
             result = try await callAutofill("fillSignIn", payload, in: tab, webView: webView)
@@ -372,10 +378,19 @@ extension CommandLineMethods {
         }
     }
 
-    /// Calls a function of the autofill script's in the tab's main frame
+    /// Calls a function of the autofill script's in the tab's main frame.
+    /// With a host in the payload, only while the page is still on it: the
+    /// check is Klar's own, in the same task as the call, since a page of
+    /// another site could have put its own `__klarAutofill` there (the
+    /// script steps aside for one that's already defined) and skip the
+    /// script's check. The page can't change `window.location`, nor shadow
+    /// `window` (both unforgeable).
     private func callAutofill(_ function: String, _ payload: [String: Any]?, in tab: BrowserTab,
                               webView: WKWebView) async throws -> [String: Any] {
-        let script = "return window.__klarAutofill && window.__klarAutofill.\(function) ? window.__klarAutofill.\(function)(payload) : null;"
+        let script = """
+            if (payload && payload.host && window.location.hostname.toLowerCase() !== payload.host) return { error: 'navigated' };
+            return window.__klarAutofill && window.__klarAutofill.\(function) ? window.__klarAutofill.\(function)(payload) : null;
+            """
         let arguments: [String: Any] = ["payload": payload ?? NSNull()]
         let result = try await untilDialog(tab) {
             do {
