@@ -7,7 +7,8 @@ import AppKit
 /// lists them. Klar's own (windows, tabs, spaces, history) are in
 /// `CommandLineMethods+Klar`, a page's in `CommandLineMethods+Page`, and
 /// what happens around a page (dialogs, files, downloads, console, network)
-/// in `CommandLineMethods+Activity`.
+/// in `CommandLineMethods+Activity`, and what sites keep (cookies, storage,
+/// saved sign-ins) in `CommandLineMethods+Storage`.
 @MainActor
 final class CommandLineMethods {
     static let shared = CommandLineMethods()
@@ -97,6 +98,7 @@ final class CommandLineMethods {
         registerKlarMethods()
         registerPageMethods()
         registerActivityMethods()
+        registerStorageMethods()
         register("methods") { [unowned self] request in
             self.listMethods(request)
         }

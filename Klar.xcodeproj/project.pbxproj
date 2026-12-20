@@ -17,6 +17,7 @@
 		2F469686A890F59897D9BC56 /* CommandLineLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA8C6FCDEAD16CC2133748D8 /* CommandLineLink.swift */; };
 		4A4857F2BA9C076C6908FAF7 /* CommandLineControl.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F95EBD41F78D41199773665 /* CommandLineControl.swift */; };
 		58C0EF0650BF46358804BA84 /* CommandLineMethods+Activity.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2DB95F76EB23A47A7DDC089 /* CommandLineMethods+Activity.swift */; };
+		6FEE61D5A3357E876A6A46FA /* CommandLineMethods+Storage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 512940A77B1EF4D0EFF71952 /* CommandLineMethods+Storage.swift */; };
 		5C06582EB98F9926DB082657 /* CommandLineDialogs.swift in Sources */ = {isa = PBXBuildFile; fileRef = A28216B3F8E6D99D83CF2DDC /* CommandLineDialogs.swift */; };
 		E472BE8F1B28E6E249EE8A04 /* CommandLineRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = C42E28087902AED7935921F9 /* CommandLineRecorder.swift */; };
 		3E37D5C00CBE071FAC1F911D /* CommandLineMethods.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B730408918DABE995BBFC3C /* CommandLineMethods.swift */; };
@@ -290,6 +291,7 @@
 		AA8C6FCDEAD16CC2133748D8 /* CommandLineLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommandLineLink.swift; sourceTree = "<group>"; };
 		0F95EBD41F78D41199773665 /* CommandLineControl.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommandLineControl.swift; sourceTree = "<group>"; };
 		C2DB95F76EB23A47A7DDC089 /* CommandLineMethods+Activity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CommandLineMethods+Activity.swift"; sourceTree = "<group>"; };
+		512940A77B1EF4D0EFF71952 /* CommandLineMethods+Storage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CommandLineMethods+Storage.swift"; sourceTree = "<group>"; };
 		A28216B3F8E6D99D83CF2DDC /* CommandLineDialogs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommandLineDialogs.swift; sourceTree = "<group>"; };
 		C42E28087902AED7935921F9 /* CommandLineRecorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommandLineRecorder.swift; sourceTree = "<group>"; };
 		6B730408918DABE995BBFC3C /* CommandLineMethods.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommandLineMethods.swift; sourceTree = "<group>"; };
@@ -587,6 +589,7 @@
 				AA8C6FCDEAD16CC2133748D8 /* CommandLineLink.swift */,
 				0F95EBD41F78D41199773665 /* CommandLineControl.swift */,
 				C2DB95F76EB23A47A7DDC089 /* CommandLineMethods+Activity.swift */,
+				512940A77B1EF4D0EFF71952 /* CommandLineMethods+Storage.swift */,
 				A28216B3F8E6D99D83CF2DDC /* CommandLineDialogs.swift */,
 				C42E28087902AED7935921F9 /* CommandLineRecorder.swift */,
 				6B730408918DABE995BBFC3C /* CommandLineMethods.swift */,
@@ -1632,6 +1635,7 @@
 				2F469686A890F59897D9BC56 /* CommandLineLink.swift in Sources */,
 				4A4857F2BA9C076C6908FAF7 /* CommandLineControl.swift in Sources */,
 				58C0EF0650BF46358804BA84 /* CommandLineMethods+Activity.swift in Sources */,
+				6FEE61D5A3357E876A6A46FA /* CommandLineMethods+Storage.swift in Sources */,
 				5C06582EB98F9926DB082657 /* CommandLineDialogs.swift in Sources */,
 				E472BE8F1B28E6E249EE8A04 /* CommandLineRecorder.swift in Sources */,
 				3E37D5C00CBE071FAC1F911D /* CommandLineMethods.swift in Sources */,

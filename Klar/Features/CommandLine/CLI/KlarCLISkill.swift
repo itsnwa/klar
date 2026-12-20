@@ -178,6 +178,17 @@ nonisolated enum KlarCLISkill {
           all since you began acting in the tab. `\(klar) network wait "/api/save"` after an action waits for its request.
           `--follow --timeout 30s` keeps printing new ones. Check `errors` when a page doesn't do what you expect.
 
+        ## Cookies, storage and sign-ins
+
+        - `\(klar) cookies` lists the page's site's cookies without their values; `cookies get <name>` gives one value,
+          `--values` all of them. They're sign-in secrets: only ask for values you need, and never print or store them
+          elsewhere. `cookies set <name> <value>`, `cookies clear [<name>]`; `--domain example.com` for another site.
+        - `\(klar) storage local` (or `session`) shows the page's storage; `get <key>`, `set <key> <value>`, `remove`, `clear`.
+        - `\(klar) state save <file>` saves the site's sign-ins (cookies and localStorage) for later; Klar writes the
+          file, readable only by the person, and prints counts, not values. `\(klar) state load <file>` signs in again
+          (then `open` or `reload` the site). Don't commit or print these files, and only save sign-ins the person
+          asked you to keep.
+
         ## Tabs
 
         - Each session has its own tab: `open` reuses it, `open --new` or `tab new <url>` adds one. The session is

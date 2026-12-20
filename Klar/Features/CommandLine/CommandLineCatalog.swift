@@ -337,12 +337,77 @@ nonisolated enum CommandLineCatalog {
             params: [.string("pattern", "The address: * for anything, else a part of it.", required: true)]
                 + networkFilters.filter { $0.name != "filter" } + [timeout(10), tab]),
 
+        // Cookies, storage and saved sign-ins
+        CommandLineMethodSpec(
+            "cookies.list", title: "List cookies", effect: .reads,
+            summary: "The cookies of the page's site (or another named with domain), without their values unless asked",
+            details: """
+            Name, domain, path, expiry, Secure, HttpOnly, SameSite and size. Values are sign-in secrets: they're left \
+            out unless values is true; cookies_get gives one cookie's value.
+            """,
+            params: [cookieDomain, .boolean("values", "Show the cookies' values too."), tab]),
+        CommandLineMethodSpec(
+            "cookies.get", title: "Get a cookie", effect: .reads,
+            summary: "A cookie of the page's site by name, with its value",
+            params: [.string("name", "The cookie's name.", required: true), cookieDomain, tab]),
+        CommandLineMethodSpec(
+            "cookies.set", title: "Set a cookie", effect: .destructive,
+            summary: "Set a cookie in the tab's profile, for the page's host unless a domain is given",
+            params: [.string("name", "The cookie's name.", required: true),
+                     .string("value", "Its value.", required: true),
+                     .string("domain", "The host it's for (the page's unless given); .example.com for its subdomains too."),
+                     .string("path", "Its path (/ unless given)."),
+                     .number("expires", "When it expires, in seconds since 1970 (a session cookie unless given)."),
+                     .boolean("secure", "Only sent over HTTPS."),
+                     .boolean("httpOnly", "Out of the page's scripts' reach."),
+                     .string("sameSite", "Whether other sites' requests carry it (Lax unless given).", values: ["Strict", "Lax", "None"]),
+                     tab]),
+        CommandLineMethodSpec(
+            "cookies.clear", title: "Clear cookies", effect: .destructive,
+            summary: "Delete the cookies of the page's site (or of domain), or only those with a name",
+            details: "Signs the tab's profile out of the site in every tab. Reload the page afterwards.",
+            params: [.string("name", "Only cookies with this name."), cookieDomain, tab]),
+        CommandLineMethodSpec(
+            "storage.get", title: "Read storage", effect: .reads,
+            summary: "The page's localStorage or sessionStorage: every key and value, or one key's value",
+            params: [storageKind, .string("key", "Only this key's value."), tab]),
+        CommandLineMethodSpec(
+            "storage.set", title: "Set in storage", effect: .destructive,
+            summary: "Set a key in the page's localStorage or sessionStorage",
+            params: [storageKind, .string("key", "The key.", required: true), .string("value", "Its value.", required: true), tab]),
+        CommandLineMethodSpec(
+            "storage.remove", title: "Remove from storage", effect: .destructive,
+            summary: "Remove a key from the page's localStorage or sessionStorage",
+            params: [storageKind, .string("key", "The key.", required: true), tab]),
+        CommandLineMethodSpec(
+            "storage.clear", title: "Clear storage", effect: .destructive,
+            summary: "Empty the page's localStorage or sessionStorage", params: [storageKind, tab]),
+        CommandLineMethodSpec(
+            "state.save", title: "Save sign-ins", effect: .changes,
+            summary: "Save the site's cookies and localStorage to a file (Playwright's storageState format), to sign in again later",
+            details: """
+            Klar writes the file itself, readable only by its owner, and answers with what it saved, never the values. \
+            The site is the page's (or domain's); its localStorage is the page's origin's. Needs the session's tab, or tab. \
+            Only replaces a file that's a saved state already.
+            """,
+            params: [.string("path", "The file's absolute path.", required: true), cookieDomain, tab]),
+        CommandLineMethodSpec(
+            "state.load", title: "Load sign-ins", effect: .destructive,
+            summary: "Load a saved state's cookies and localStorage into the tab's profile, signing in to its sites",
+            details: "Into the session's tab's profile, else the profile of the space in front. Reload or open the site afterwards.",
+            params: [.string("path", "The file's absolute path.", required: true), tab]),
+
         CommandLineMethodSpec(
             "methods", title: "List methods", effect: .reads,
             summary: "List the methods Klar answers",
             params: [.string("name", "Only methods whose names start with this; an exact name shows its parameters.")],
             isTool: false),
     ]
+
+    private static let cookieDomain = Param.string(
+        "domain", "Another site's cookies, by domain (example.com): those for it, its subdomains, and domain cookies of the domains above it. "
+            + "Without it, the site of the tab's page.")
+    private static let storageKind = Param.string("kind", "Which storage.", required: true, values: ["local", "session"])
 
     private static let networkFilters: [Param] = [
         .string("filter", "Only requests whose address matches: * for anything, else a part of it."),
@@ -446,6 +511,7 @@ nonisolated struct CommandLineMethodSpec: Sendable {
     /// Whether it reaches the web (a page, or a tab loading one)
     var reachesWeb: Bool {
         name.hasPrefix("page.") || name == "tabs.open" || name == "dialog.accept" || name == "dialog.dismiss"
+            || name.hasPrefix("cookies.") || name.hasPrefix("storage.") || name.hasPrefix("state.")
     }
 
     /// The method's parameters as a JSON Schema

@@ -21,6 +21,7 @@ nonisolated enum KlarCLICommands {
         case acting = "Acting in a page"
         case navigating = "Waiting and going places"
         case activity = "Dialogs, files, console and network"
+        case storage = "Cookies, storage and sign-ins"
         case pictures = "Pictures"
         case more = "More"
     }
@@ -102,6 +103,28 @@ nonisolated enum KlarCLICommands {
         let folder = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("klar", isDirectory: true)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         return folder.appendingPathComponent("\(prefix)-\(formatter.string(from: Date())).\(ext)").path
+    }
+
+    /// A line from standard input, without its line break
+    private static func standardInputLine() -> String {
+        var text = String(decoding: FileHandle.standardInput.readDataToEndOfFile(), as: UTF8.self)
+        while text.hasSuffix("\n") || text.hasSuffix("\r") { text.removeLast() }
+        return text
+    }
+
+    /// When a cookie expires, in seconds since 1970: a time from now (30d,
+    /// 12h, 90m, 45s), a date (2027-01-31), or seconds since 1970 already
+    private static func expiry(_ text: String) throws -> Double {
+        let lower = text.lowercased()
+        let units: [(String, Double)] = [("d", 86_400), ("h", 3_600), ("m", 60), ("s", 1)]
+        for (unit, seconds) in units where lower.hasSuffix(unit) {
+            if let number = Double(lower.dropLast()) { return (Date().timeIntervalSince1970 + number * seconds).rounded() }
+        }
+        if let number = Double(lower) { return number }
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withFullDate]
+        if let date = formatter.date(from: text) ?? ISO8601DateFormatter().date(from: text) { return date.timeIntervalSince1970 }
+        throw CommandLineError.usage("--expires takes a time from now (30d, 12h), a date (2027-01-31) or seconds since 1970, not “\(text)”.")
     }
 
     // MARK: - The commands
@@ -572,6 +595,129 @@ nonisolated enum KlarCLICommands {
                 params["filter"] = pattern
             }
             return Request(method: "page.network", params: params, follows: follows)
+        },
+
+        // Cookies, storage and sign-ins
+        Command(names: ["cookies", "cookie"],
+                usage: "cookies [get <name> | set <name> <value> | clear [<name>]] [--domain D] [--values]",
+                summary: "The cookies of the page's site (values only when asked); get, set or clear them", group: .storage,
+                details: """
+                cookies                      the site's cookies: name, domain, path, expiry, flags, size, no values
+                cookies --values             with their values (sign-in secrets: only when you need them)
+                cookies get <name>           one cookie's value
+                cookies set <name> <value>   for the page's host (`-` reads the value from standard input);
+                                             --domain .example.com for its subdomains too, --path /, --secure,
+                                             --http-only, --same-site Strict|Lax|None, --expires 30d|12h|<seconds since 1970>
+                cookies clear [<name>]       delete the site's cookies (or those named): signs out of it in every tab
+                The site is the page's (gist.github.com: github.com and its subdomains); --domain names another.
+                The cookies are the tab's profile's: every tab of its space shares them.
+                """, brief: "cookies [get|set|clear]") { parser, _ in
+            var params: [String: Any] = [:]
+            if let domain = parser.option("--domain") { params["domain"] = domain }
+            let showValues = parser.flag("--values")
+            let path = parser.option("--path")
+            let expires = parser.option("--expires")
+            let secure = parser.flag("--secure")
+            let httpOnly = parser.flag("--http-only", "--httponly")
+            let sameSite = parser.option("--same-site", "--samesite")
+            var values = try parser.positionals()
+            let action = values.first?.lowercased() ?? "list"
+            if !values.isEmpty { values.removeFirst() }
+            switch action {
+            case "list", "ls":
+                guard values.isEmpty else { throw CommandLineError.usage("cookies list takes no more arguments.") }
+                params["values"] = showValues
+                return Request(method: "cookies.list", params: params)
+            case "get":
+                guard values.count == 1 else { throw CommandLineError.usage("Name one cookie: cookies get <name>") }
+                params["name"] = values[0]
+                return Request(method: "cookies.get", params: params)
+            case "set":
+                guard values.count == 2 else {
+                    throw CommandLineError.usage("cookies set takes a name and a value.", remedy: "Usage: \(CommandLineProtocol.commandName) cookies set <name> <value>")
+                }
+                params["name"] = values[0]
+                params["value"] = values[1] == "-" ? standardInputLine() : values[1]
+                if let path { params["path"] = path }
+                if let expires { params["expires"] = try expiry(expires) }
+                if secure { params["secure"] = true }
+                if httpOnly { params["httpOnly"] = true }
+                if let sameSite {
+                    guard let policy = ["strict": "Strict", "lax": "Lax", "none": "None"][sameSite.lowercased()] else {
+                        throw CommandLineError.usage("--same-site takes Strict, Lax or None.")
+                    }
+                    params["sameSite"] = policy
+                }
+                return Request(method: "cookies.set", params: params)
+            case "clear", "delete", "remove", "rm":
+                guard values.count <= 1 else { throw CommandLineError.usage("cookies clear takes one name at most.") }
+                if let name = values.first { params["name"] = name }
+                return Request(method: "cookies.clear", params: params)
+            default:
+                throw CommandLineError.usage("cookies takes get, set or clear.", remedy: "`\(CommandLineProtocol.commandName) help cookies`")
+            }
+        },
+        Command(names: ["storage"], usage: "storage <local|session> [get [<key>] | set <key> <value> | remove <key> | clear]",
+                summary: "The page's localStorage or sessionStorage; get, set, remove or clear keys", group: .storage,
+                details: """
+                storage local                every key and value in the page's localStorage
+                storage local get <key>      one key's value (whole)
+                storage local set <key> <v>  set it (`-` reads the value from standard input)
+                storage session remove <key> remove a key from sessionStorage
+                storage local clear          empty it
+                The page's own origin's storage, as its scripts see it.
+                """, brief: "storage <local|session> […]") { parser, _ in
+            var values = try positionals(&parser, 1...4, "storage <local|session> [get|set|remove|clear]")
+            let kind = values.removeFirst().lowercased()
+            guard kind == "local" || kind == "session" else {
+                throw CommandLineError.usage("storage takes local or session first.", remedy: "Usage: \(CommandLineProtocol.commandName) storage local [get <key>]")
+            }
+            var params: [String: Any] = ["kind": kind]
+            let action = values.first?.lowercased() ?? "get"
+            if !values.isEmpty { values.removeFirst() }
+            switch (action, values.count) {
+            case ("get", 0), ("list", 0):
+                return Request(method: "storage.get", params: params)
+            case ("get", 1):
+                params["key"] = values[0]
+                return Request(method: "storage.get", params: params)
+            case ("set", 2):
+                params["key"] = values[0]
+                params["value"] = values[1] == "-" ? String(decoding: FileHandle.standardInput.readDataToEndOfFile(), as: UTF8.self) : values[1]
+                return Request(method: "storage.set", params: params)
+            case ("remove", 1), ("delete", 1), ("rm", 1):
+                params["key"] = values[0]
+                return Request(method: "storage.remove", params: params)
+            case ("clear", 0):
+                return Request(method: "storage.clear", params: params)
+            default:
+                throw CommandLineError.usage("That isn't a storage command.", remedy: "`\(CommandLineProtocol.commandName) help storage`")
+            }
+        },
+        Command(names: ["state"], usage: "state <save|load> <file> [--domain D]",
+                summary: "Save the site's sign-ins (cookies and localStorage) to a file, or load them to sign in again", group: .storage,
+                details: """
+                state save gh.json           the site's cookies and the page's localStorage (Playwright's storageState
+                                             format), written by Klar, readable only by you; prints counts, not values
+                state save gh.json --domain github.com    another site's
+                state load gh.json           into the session's tab's profile (else the space in front's); then
+                                             `open` or `reload` the site
+                Saving needs the session's tab (`open`, or `tab t3` for one of the person's). The file holds sign-ins:
+                keep it out of repositories and don't print it. Saving again replaces a saved state, never another file.
+                """, brief: "state <save|load> <file>") { parser, _ in
+            var params: [String: Any] = [:]
+            if let domain = parser.option("--domain") { params["domain"] = domain }
+            let values = try positionals(&parser, 2...2, "state <save|load> <file>")
+            params["path"] = KlarCLI.absolutePath(values[1])
+            switch values[0].lowercased() {
+            case "save":
+                return Request(method: "state.save", params: params)
+            case "load":
+                guard params["domain"] == nil else { throw CommandLineError.usage("state load loads every site in the file: it takes no --domain.") }
+                return Request(method: "state.load", params: params)
+            default:
+                throw CommandLineError.usage("state takes save or load.", remedy: "Usage: \(CommandLineProtocol.commandName) state <save|load> <file>")
+            }
         },
 
         // Pictures
