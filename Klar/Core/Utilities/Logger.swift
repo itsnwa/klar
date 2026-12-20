@@ -52,6 +52,7 @@ nonisolated final class Logger: Sendable {
         case extensions = "Extensions"
         case sync = "Sync"
         case updates = "Updates"
+        case commandLine = "CommandLine"
 
         var icon: String {
             switch self {
@@ -71,6 +72,7 @@ nonisolated final class Logger: Sendable {
               case .extensions: return "🧩"
               case .sync: return "☁️"
               case .updates: return "⬆️"
+              case .commandLine: return "⌨️"
             }
         }
     }

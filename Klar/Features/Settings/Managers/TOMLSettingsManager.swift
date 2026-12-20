@@ -31,6 +31,8 @@ struct SettingsConfig: Codable {
     var fingerprintingProtection: String = FingerprintingProtection.privateTabs.rawValue
     var lockPrivateTabs: Bool = true
     var webDeveloperTools: Bool = false
+    /// Programs may control Klar with the `klar` command.
+    var commandLine: Bool = false
     var featureFlags: [String: Bool] = [:]
     /// Nil until the file has a `[site_shortcuts]` section: Klar's defaults.
     var siteShortcuts: [SiteShortcut]? = nil
@@ -314,6 +316,18 @@ class TOMLSettingsManager: ObservableObject {
         }
     }
 
+    /// Settings › General › Command Line: programs may control Klar with
+    /// the `klar` command (`CommandLineServer`, which listens and links the
+    /// command into ~/.local/bin while it's on). Each Mac's own, not synced.
+    @Published var commandLine: Bool {
+        didSet {
+            guard commandLine != oldValue else { return }
+            Logger.shared.info(.settings, "Command line turned \(commandLine ? "on" : "off")")
+            config.commandLine = commandLine
+            saveConfig()
+        }
+    }
+
     private var config: SettingsConfig
     private let configURL: URL
     
@@ -366,6 +380,7 @@ class TOMLSettingsManager: ObservableObject {
         self.fingerprintingProtection = FingerprintingProtection(rawValue: config.fingerprintingProtection) ?? .privateTabs
         self.lockPrivateTabs = config.lockPrivateTabs
         self.webDeveloperTools = config.webDeveloperTools
+        self.commandLine = config.commandLine
 
         // Initialize appearance manager with saved setting
         AppearanceManager.shared.setAppearance(self.appearanceMode)
@@ -411,6 +426,7 @@ class TOMLSettingsManager: ObservableObject {
         toml += "default_search_engine = \(q(config.defaultSearchEngine))\n"
         toml += "custom_search_engine = \(q(config.customSearchEngineURL))\n"
         toml += "web_developer_tools = \(config.webDeveloperTools)\n"
+        toml += "command_line = \(config.commandLine)\n"
         toml += "show_link_addresses_on_hover = \(config.showLinkAddressesOnHover)\n\n"
 
         // Left out while they're Klar's own: no section means Klar's defaults
@@ -629,6 +645,8 @@ class TOMLSettingsManager: ObservableObject {
                 config.customSearchEngineURL = value
             case ("general", "web_developer_tools"):
                 config.webDeveloperTools = value.lowercased() == "true"
+            case ("general", "command_line"):
+                config.commandLine = value.lowercased() == "true"
             case ("general", "show_link_addresses_on_hover"):
                 config.showLinkAddressesOnHover = value.lowercased() == "true"
             case ("link_routing", "default_space"):

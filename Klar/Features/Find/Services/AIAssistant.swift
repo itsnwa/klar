@@ -357,14 +357,19 @@ enum AICommandLine {
         ]
     }
 
-    /// The directories to look in, the shell's first.
-    private static func searchPath() async -> [String] {
+    /// The login shell's PATH, asked for once; nil if it didn't answer.
+    static func shellDirectories() async -> [String]? {
         if !hasAskedShell {
             hasAskedShell = true
             shellPath = await loginShellPath()
         }
+        return shellPath?.split(separator: ":").map(String.init)
+    }
+
+    /// The directories to look in, the shell's first.
+    private static func searchPath() async -> [String] {
         var directories: [String] = []
-        for directory in (shellPath?.split(separator: ":").map(String.init) ?? []) + knownDirectories
+        for directory in (await shellDirectories() ?? []) + knownDirectories
         where !directories.contains(directory) {
             directories.append(directory)
         }

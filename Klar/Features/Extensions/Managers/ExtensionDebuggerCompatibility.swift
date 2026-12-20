@@ -401,9 +401,7 @@ final class ExtensionDebuggerCompatibility {
             try dispatchKey(params, to: try await webView(of: tab))
             return nil
         case "Input.insertText":
-            let webView = try await webView(of: tab)
-            focus(webView)
-            webView.insertText(params["text"] as? String ?? "")
+            WebViewInput.insertText(params["text"] as? String ?? "", in: try await webView(of: tab))
             return nil
         default:
             throw Self.error("'\(method)' wasn't found")
@@ -734,16 +732,6 @@ final class ExtensionDebuggerCompatibility {
 
     // MARK: - Input
 
-    /// A point in the viewport's CSS pixels in the web view's window
-    private func windowPoint(_ params: [String: Any], in webView: WKWebView) -> NSPoint {
-        let zoom = webView.pageZoom * webView.magnification
-        let inset = webView.obscuredContentInsets
-        let x = (params["x"] as? Double ?? 0) * zoom + inset.left
-        let y = (params["y"] as? Double ?? 0) * zoom + inset.top
-        let point = NSPoint(x: x, y: webView.isFlipped ? y : webView.bounds.height - y)
-        return webView.convert(point, to: nil)
-    }
-
     private static func modifierFlags(_ params: [String: Any]) -> NSEvent.ModifierFlags {
         let bits = params["modifiers"] as? Int ?? 0
         var flags: NSEvent.ModifierFlags = []
@@ -754,137 +742,56 @@ final class ExtensionDebuggerCompatibility {
         return flags
     }
 
-    /// The page takes keys and clicks as from the person: its web view is
-    /// first responder in its window, when it's on screen. A background
-    /// tab's page is never given the keyboard, which stays the person's;
-    /// its focused element still gets the keys sent to it.
-    private func focus(_ webView: WKWebView) {
-        guard let window = webView.window, !webView.isHiddenOrHasHiddenAncestor else { return }
-        if let responder = window.firstResponder as? NSView, responder === webView || responder.isDescendant(of: webView) { return }
-        window.makeFirstResponder(webView)
-    }
-
+    /// `Input.dispatchMouseEvent`, as an NSEvent sent to the web view (`WebViewInput`)
     private func dispatchMouse(_ params: [String: Any], to webView: WKWebView) throws {
-        guard let window = webView.window else { throw Self.error("The tab isn't on screen.") }
-        let location = windowPoint(params, in: webView)
+        let x = params["x"] as? Double ?? 0, y = params["y"] as? Double ?? 0
         let flags = Self.modifierFlags(params)
-        let button = params["button"] as? String ?? "none"
-        let clickCount = max(params["clickCount"] as? Int ?? 1, 1)
-        let held = params["buttons"] as? Int ?? 0
-        let type: NSEvent.EventType
-        switch params["type"] as? String {
-        case "mousePressed":
-            focus(webView)
-            type = button == "right" ? .rightMouseDown : button == "middle" ? .otherMouseDown : .leftMouseDown
-        case "mouseReleased":
-            type = button == "right" ? .rightMouseUp : button == "middle" ? .otherMouseUp : .leftMouseUp
-        case "mouseMoved":
-            type = held & 1 != 0 ? .leftMouseDragged : held & 2 != 0 ? .rightMouseDragged : .mouseMoved
-        case "mouseWheel":
-            let screenPoint = window.convertPoint(toScreen: location)
-            let deltaX = params["deltaX"] as? Double ?? 0
-            let deltaY = params["deltaY"] as? Double ?? 0
-            guard let event = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2,
-                                      wheel1: Int32(-deltaY), wheel2: Int32(-deltaX), wheel3: 0) else { return }
-            let screenHeight = NSScreen.screens.first?.frame.height ?? 0
-            event.location = CGPoint(x: screenPoint.x, y: screenHeight - screenPoint.y)
-            event.flags = CGEventFlags(rawValue: UInt64(flags.rawValue))
-            if let wheel = NSEvent(cgEvent: event) { webView.scrollWheel(with: wheel) }
-            return
-        default:
-            throw Self.error("Invalid mouse event type")
+        let button: WebViewInput.MouseButton = switch params["button"] as? String {
+        case "right": .right
+        case "middle": .middle
+        default: .left
         }
-        guard let event = NSEvent.mouseEvent(with: type, location: location, modifierFlags: flags,
-                                             timestamp: ProcessInfo.processInfo.systemUptime,
-                                             windowNumber: window.windowNumber, context: nil, eventNumber: 0,
-                                             clickCount: clickCount, pressure: type == .leftMouseUp || type == .mouseMoved ? 0 : 1) else { return }
-        switch type {
-        case .leftMouseDown: webView.mouseDown(with: event)
-        case .leftMouseUp: webView.mouseUp(with: event)
-        case .rightMouseDown: webView.rightMouseDown(with: event)
-        case .rightMouseUp: webView.rightMouseUp(with: event)
-        case .otherMouseDown: webView.otherMouseDown(with: event)
-        case .otherMouseUp: webView.otherMouseUp(with: event)
-        case .leftMouseDragged: webView.mouseDragged(with: event)
-        case .rightMouseDragged: webView.rightMouseDragged(with: event)
-        default: webView.mouseMoved(with: event)
+        do {
+            switch params["type"] as? String {
+            case "mousePressed":
+                try WebViewInput.mouse(.pressed, x: x, y: y, button: button, clickCount: params["clickCount"] as? Int ?? 1,
+                                       modifiers: flags, in: webView)
+            case "mouseReleased":
+                try WebViewInput.mouse(.released, x: x, y: y, button: button, clickCount: params["clickCount"] as? Int ?? 1,
+                                       modifiers: flags, in: webView)
+            case "mouseMoved":
+                try WebViewInput.mouse(.moved, x: x, y: y, buttonsHeld: params["buttons"] as? Int ?? 0,
+                                       modifiers: flags, in: webView)
+            case "mouseWheel":
+                try WebViewInput.scroll(deltaX: params["deltaX"] as? Double ?? 0, deltaY: params["deltaY"] as? Double ?? 0,
+                                        x: x, y: y, modifiers: flags, in: webView)
+            default:
+                throw Self.error("Invalid mouse event type")
+            }
+        } catch WebViewInput.Failure.notInWindow {
+            throw Self.error("The tab isn't on screen.")
         }
     }
 
+    /// `Input.dispatchKeyEvent`, as an NSEvent sent to the web view, or the
+    /// editing commands it names (`WebViewInput`)
     private func dispatchKey(_ params: [String: Any], to webView: WKWebView) throws {
-        guard let window = webView.window else { throw Self.error("The tab isn't on screen.") }
-        focus(webView)
+        guard webView.window != nil else { throw Self.error("The tab isn't on screen.") }
         let key = params["key"] as? String ?? ""
-        let code = params["code"] as? String ?? ""
-        let text = params["text"] as? String
-        let flags = Self.modifierFlags(params)
-        let keyCode = Self.keyCodes[code] ?? 0
-        let special = Self.specialCharacters[key]
         let type = params["type"] as? String ?? "keyDown"
         if type == "char" {
-            if let text, !text.isEmpty { webView.insertText(text) }
+            if let text = params["text"] as? String, !text.isEmpty { WebViewInput.insertText(text, in: webView) }
             return
         }
         // Editing commands the key would run, as on a Mac (selectAll, copy, …)
         if type != "keyUp", let commands = params["commands"] as? [String], !commands.isEmpty {
-            for command in commands where Self.editingCommands.contains(command) {
-                NSApp.sendAction(Selector(command + ":"), to: webView, from: nil)
-            }
+            WebViewInput.perform(editingCommands: commands, in: webView)
             return
         }
-        let characters = type == "keyUp" ? (special ?? (key.count == 1 ? key : ""))
-            : text.flatMap { $0.isEmpty ? nil : $0 } ?? special ?? (key.count == 1 ? key : "")
-        guard let event = NSEvent.keyEvent(with: type == "keyUp" ? .keyUp : .keyDown, location: .zero, modifierFlags: flags,
-                                           timestamp: ProcessInfo.processInfo.systemUptime,
-                                           windowNumber: window.windowNumber, context: nil, characters: characters,
-                                           charactersIgnoringModifiers: special ?? (key.count == 1 ? key.lowercased() : characters),
-                                           isARepeat: params["autoRepeat"] as? Bool ?? false, keyCode: keyCode) else { return }
-        if type == "keyUp" { webView.keyUp(with: event) } else { webView.keyDown(with: event) }
+        try WebViewInput.key(type == "keyUp" ? .up : .down, key: key, code: params["code"] as? String ?? "",
+                             text: params["text"] as? String, modifiers: Self.modifierFlags(params),
+                             autoRepeat: params["autoRepeat"] as? Bool ?? false, in: webView)
     }
-
-    /// The editing commands a key may run (`Input.dispatchKeyEvent`'s
-    /// `commands`), NSResponder's: never any other selector
-    private static let editingCommands: Set<String> = [
-        "selectAll", "copy", "cut", "paste", "pasteAndMatchStyle", "undo", "redo",
-        "deleteBackward", "deleteForward", "deleteWordBackward", "deleteWordForward",
-        "deleteToBeginningOfLine", "deleteToEndOfLine", "deleteToBeginningOfParagraph", "deleteToEndOfParagraph",
-        "insertNewline", "insertTab", "insertBacktab", "insertLineBreak", "insertParagraphSeparator",
-        "moveLeft", "moveRight", "moveUp", "moveDown", "moveWordLeft", "moveWordRight",
-        "moveToBeginningOfLine", "moveToEndOfLine", "moveToBeginningOfParagraph", "moveToEndOfParagraph",
-        "moveToBeginningOfDocument", "moveToEndOfDocument", "moveLeftAndModifySelection", "moveRightAndModifySelection",
-        "moveUpAndModifySelection", "moveDownAndModifySelection", "moveWordLeftAndModifySelection",
-        "moveWordRightAndModifySelection", "moveToBeginningOfLineAndModifySelection", "moveToEndOfLineAndModifySelection",
-        "moveToBeginningOfDocumentAndModifySelection", "moveToEndOfDocumentAndModifySelection",
-        "scrollPageUp", "scrollPageDown", "scrollToBeginningOfDocument", "scrollToEndOfDocument",
-        "pageUp", "pageDown", "transpose", "yank",
-    ]
-
-    private static let keyCodes: [String: UInt16] = {
-        var codes: [String: UInt16] = [
-            "Enter": 36, "NumpadEnter": 76, "Tab": 48, "Space": 49, "Backspace": 51, "Escape": 53, "Delete": 117,
-            "ArrowLeft": 123, "ArrowRight": 124, "ArrowDown": 125, "ArrowUp": 126, "Home": 115, "End": 119,
-            "PageUp": 116, "PageDown": 121, "Minus": 27, "Equal": 24, "BracketLeft": 33, "BracketRight": 30,
-            "Backslash": 42, "Semicolon": 41, "Quote": 39, "Comma": 43, "Period": 47, "Slash": 44, "Backquote": 50,
-            "ShiftLeft": 56, "ShiftRight": 60, "ControlLeft": 59, "ControlRight": 62, "AltLeft": 58, "AltRight": 61,
-            "MetaLeft": 55, "MetaRight": 54, "CapsLock": 57,
-        ]
-        let letters: [(Character, UInt16)] = [("A", 0), ("S", 1), ("D", 2), ("F", 3), ("H", 4), ("G", 5), ("Z", 6), ("X", 7),
-            ("C", 8), ("V", 9), ("B", 11), ("Q", 12), ("W", 13), ("E", 14), ("R", 15), ("Y", 16), ("T", 17), ("O", 31),
-            ("U", 32), ("I", 34), ("P", 35), ("L", 37), ("J", 38), ("K", 40), ("N", 45), ("M", 46)]
-        for (letter, code) in letters { codes["Key\(letter)"] = code }
-        let digits: [UInt16] = [29, 18, 19, 20, 21, 23, 22, 26, 28, 25]
-        for (digit, code) in digits.enumerated() { codes["Digit\(digit)"] = code }
-        return codes
-    }()
-
-    private static let specialCharacters: [String: String] = [
-        "Enter": "\r", "Tab": "\t", "Backspace": "\u{7F}", "Escape": "\u{1B}",
-        "Delete": String(UnicodeScalar(NSDeleteFunctionKey)!), "ArrowUp": String(UnicodeScalar(NSUpArrowFunctionKey)!),
-        "ArrowDown": String(UnicodeScalar(NSDownArrowFunctionKey)!), "ArrowLeft": String(UnicodeScalar(NSLeftArrowFunctionKey)!),
-        "ArrowRight": String(UnicodeScalar(NSRightArrowFunctionKey)!), "Home": String(UnicodeScalar(NSHomeFunctionKey)!),
-        "End": String(UnicodeScalar(NSEndFunctionKey)!), "PageUp": String(UnicodeScalar(NSPageUpFunctionKey)!),
-        "PageDown": String(UnicodeScalar(NSPageDownFunctionKey)!),
-    ]
 
     // MARK: - Navigation events
 

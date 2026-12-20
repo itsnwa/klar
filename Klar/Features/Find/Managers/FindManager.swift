@@ -907,8 +907,10 @@ class FindManager: ObservableObject {
     /// The body of `extractWebpageContent`'s function, given `limit`. The
     /// page's main part when it marks one (main, a single article), else the
     /// whole page without its navigation, banner and footer; hidden
-    /// elements, scripts, images and form controls left out.
-    private static let pageTextScript = """
+    /// elements, scripts, images and form controls left out. Also the
+    /// `klar read` command's, which may name the part to read with
+    /// `rootSelector`.
+    static let pageTextScript = """
         const skipped = new Set(['script', 'style', 'noscript', 'template', 'svg', 'canvas', 'iframe', 'object', 'embed',
             'video', 'audio', 'img', 'picture', 'math', 'select', 'textarea', 'input', 'button']);
         const blocks = new Set(['address', 'article', 'aside', 'blockquote', 'dd', 'details', 'div', 'dl', 'dt', 'fieldset',
@@ -916,8 +918,11 @@ class FindManager: ObservableObject {
             'ol', 'p', 'section', 'summary', 'table', 'ul']);
         const chrome = 'nav, footer, aside, body > header, [role="navigation"], [role="banner"], [role="contentinfo"], [role="complementary"], [role="search"]';
 
-        let root = null;
-        for (const selector of ['main', '[role="main"]']) {
+        let root = typeof rootSelector === 'string' && rootSelector ? document.querySelector(rootSelector) : null;
+        if (typeof rootSelector === 'string' && rootSelector && !root) {
+            return null;
+        }
+        for (const selector of (root ? [] : ['main', '[role="main"]'])) {
             const element = document.querySelector(selector);
             if (element && element.innerText.trim().length > 200) {
                 root = element;

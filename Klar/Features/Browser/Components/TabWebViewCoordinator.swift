@@ -722,10 +722,10 @@ class TabWebViewCoordinator: NSObject, ObservableObject, WKNavigationDelegate, W
     /// (The Now Playing preview borrows the web view itself while it shows
     /// it.)
     var keepsWebViewInWindow: Bool {
-        // An extension controlling the page clicks, types and takes
-        // screenshots in it in the background, as in Chrome
+        // An extension or a program controlling the page clicks, types and
+        // takes screenshots in it in the background, as in Chrome
         return isInspectorOpen || hasActivePlayback || webView.isCapturingMedia
-            || tab.controllingExtension != nil
+            || tab.controllingExtension != nil || tab.controllingCommandLine != nil
     }
 
     /// Whether the page's Web Audio can be let go of while it's out of
@@ -751,7 +751,7 @@ class TabWebViewCoordinator: NSObject, ObservableObject, WKNavigationDelegate, W
         let hasOpenChildTab = tabManager?.tabs.contains {
             $0.parentTabId == tabID && $0.hasOpener && !$0.isSuspended
         } ?? false
-        guard !isCleanedUp, !hasActivePlayback, !isInspectorOpen,
+        guard !isCleanedUp, !hasActivePlayback, !isInspectorOpen, tab.controllingCommandLine == nil,
               !Self.webViewsWithUnsavedEdits.contains(webView), !hasOpenChildTab, !uiDelegate.hasOpenPopups,
               !webView.isCapturingMedia else {
             completion(false)

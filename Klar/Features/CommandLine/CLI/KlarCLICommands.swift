@@ -1,0 +1,691 @@
+import Foundation
+
+/// The `klar` command's commands: how each command line becomes a request
+/// to Klar (a method and its parameters), and the help that lists them.
+/// Commands the command answers itself (`batch`, `call`, `notes`, `skills`)
+/// are `local`.
+nonisolated enum KlarCLICommands {
+    struct Request {
+        let method: String
+        var params: [String: Any] = [:]
+        /// Where to write the picture or PDF the answer carries
+        var savesFile: String?
+    }
+
+    enum Group: String, CaseIterable, Sendable {
+        case tabs = "Tabs and spaces"
+        case reading = "Reading a page"
+        case acting = "Acting in a page"
+        case navigating = "Waiting and going places"
+        case pictures = "Pictures"
+        case more = "More"
+    }
+
+    struct Command: Sendable {
+        let names: [String]
+        let usage: String
+        let summary: String
+        let group: Group
+        /// Extra lines for `klar help <command>`
+        var details: String = ""
+        /// The usage in `klar help`'s list, when the usage without its
+        /// options is too long
+        var brief: String?
+        let build: @Sendable (inout ArgumentParser, KlarCLI.GlobalOptions) throws -> Request
+    }
+
+    static func command(named name: String) -> Command? {
+        all.first { $0.names.contains(name) }
+    }
+
+    /// The request for a command line, with what applies to any command
+    /// (`-t`, `--timeout`, `--no-changes`) added
+    static func request(for name: String, arguments: inout [String], options: inout KlarCLI.GlobalOptions) throws -> Request {
+        guard let command = command(named: name) else {
+            let suggestion = closest(to: name).map { " Did you mean `\($0)`?" } ?? ""
+            throw CommandLineError.usage("“\(name)” isn't a command.\(suggestion)", remedy: "`\(CommandLineProtocol.commandName) help` lists them.")
+        }
+        var parser = ArgumentParser(arguments)
+        var request = try command.build(&parser, options)
+        arguments = []
+        if let tab = options.tab, request.params["tab"] == nil { request.params["tab"] = tab }
+        if let window = options.window, request.params["window"] == nil { request.params["window"] = window }
+        if let timeout = options.timeout, request.params["timeout"] == nil { request.params["timeout"] = timeout }
+        if options.noChanges { request.params["noChanges"] = true }
+        return request
+    }
+
+    private static func closest(to name: String) -> String? {
+        let names = all.flatMap(\.names) + Array(local.keys)
+        return names.min { distance($0, name) < distance($1, name) }.flatMap { distance($0, name) <= 2 ? $0 : nil }
+    }
+
+    private static func distance(_ a: String, _ b: String) -> Int {
+        let a = Array(a), b = Array(b)
+        var row = Array(0...b.count)
+        for i in 1...max(a.count, 1) where !a.isEmpty {
+            var previous = row[0]
+            row[0] = i
+            for j in 1...max(b.count, 1) where !b.isEmpty {
+                let current = row[j]
+                row[j] = min(row[j] + 1, row[j - 1] + 1, previous + (a[i - 1] == b[j - 1] ? 0 : 1))
+                previous = current
+            }
+        }
+        return row[b.count]
+    }
+
+    // MARK: - Building requests
+
+    private static func positionals(_ parser: inout ArgumentParser, _ range: ClosedRange<Int>, _ usage: String) throws -> [String] {
+        let values = try parser.positionals()
+        guard range.contains(values.count) else {
+            throw CommandLineError.usage(values.count < range.lowerBound ? "Missing arguments." : "Too many arguments.",
+                                         remedy: "Usage: \(CommandLineProtocol.commandName) \(usage)")
+        }
+        return values
+    }
+
+    private static func element(_ parser: inout ArgumentParser, _ params: inout [String: Any]) throws {
+        if let nth = try parser.int("--nth") { params["nth"] = nth }
+    }
+
+    /// Where a picture or PDF goes when no path is given: the temporary
+    /// folder, which an agent reading it can reach
+    private static func defaultFile(_ prefix: String, _ ext: String) -> String {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyyMMdd-HHmmss"
+        let folder = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("klar", isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder.appendingPathComponent("\(prefix)-\(formatter.string(from: Date())).\(ext)").path
+    }
+
+    // MARK: - The commands
+
+    static let all: [Command] = [
+        // Tabs and spaces
+        Command(names: ["open"], usage: "open <url|search>… [--new] [--show] [--space S] [--window W] [--no-wait]",
+                summary: "Load a page in the session's tab, opening one in the background if it has none", group: .tabs,
+                details: """
+                The session's tab is one `open` made: it loads the next address you open, so pages don't pile up.
+                --new opens another tab anyway; several addresses open a tab each. --show selects it and brings
+                Klar to the front. Waits for the page to load (--no-wait doesn't, --timeout to wait longer).
+                """) { parser, _ in
+            var params: [String: Any] = ["show": parser.flag("--show"), "reuse": !parser.flag("--new")]
+            if parser.flag("--no-wait") { params["wait"] = false }
+            if let space = parser.option("--space") { params["space"] = space }
+            params["urls"] = try positionals(&parser, 1...50, "open <url>…")
+            return Request(method: "tabs.open", params: params)
+        },
+        Command(names: ["tabs"], usage: "tabs [--space S] [--window W]",
+                summary: "List the window's tabs, each with a handle (t3) to name it by", group: .tabs) { parser, _ in
+            var params: [String: Any] = [:]
+            if let space = parser.option("--space") { params["space"] = space }
+            _ = try positionals(&parser, 0...0, "tabs")
+            return Request(method: "tabs.list", params: params)
+        },
+        Command(names: ["tab"], usage: "tab [<tab> | new <url>… | show <tab> | close [<tab>…] | list]",
+                summary: "Show the session's tab, or make another its tab (the person's too: it shows it's controlled)", group: .tabs,
+                details: """
+                tab            the session's tab and the tabs it opened
+                tab t3         page commands act on t3 from now on (`active` is the tab in front)
+                tab new <url>  open a new tab (as `open --new`)
+                tab show t3    select t3 and bring its window to the front
+                tab close      close the session's tab, or the tabs named
+                """, brief: "tab [<tab>|new|show|close]") { parser, options in
+            let show = parser.flag("--show")
+            let noWait = parser.flag("--no-wait")
+            let space = parser.option("--space")
+            var values = try parser.positionals()
+            guard let first = values.first else { return Request(method: "session.info") }
+            values.removeFirst()
+            switch first {
+            case "new":
+                var params: [String: Any] = ["show": show, "urls": values.isEmpty ? ["about:blank"] : values]
+                if noWait { params["wait"] = false }
+                if let space { params["space"] = space }
+                return Request(method: "tabs.open", params: params)
+            case "show", "select":
+                guard let tab = values.first ?? options.tab else { throw CommandLineError.usage("Name the tab to show.") }
+                return Request(method: "tabs.show", params: ["tab": tab])
+            case "close":
+                return Request(method: "tabs.close", params: ["tabs": values.isEmpty ? (options.tab.map { [$0] } ?? []) : values])
+            case "list", "ls":
+                return Request(method: "tabs.list", params: space.map { ["space": $0] } ?? [:])
+            case "info":
+                return Request(method: "session.info")
+            default:
+                guard values.isEmpty else { throw CommandLineError.usage("Name one tab.", remedy: "Usage: \(CommandLineProtocol.commandName) tab <tab>") }
+                return Request(method: "session.use", params: ["tab": first])
+            }
+        },
+        Command(names: ["close"], usage: "close [<tab>…]", summary: "Close the session's tab, or the tabs named", group: .tabs) { parser, options in
+            let values = try parser.positionals()
+            return Request(method: "tabs.close", params: ["tabs": values.isEmpty ? (options.tab.map { [$0] } ?? []) : values])
+        },
+        Command(names: ["windows"], usage: "windows", summary: "List the browser windows (w1 is the one in front)", group: .tabs) { parser, _ in
+            _ = try positionals(&parser, 0...0, "windows")
+            return Request(method: "windows.list")
+        },
+        Command(names: ["spaces"], usage: "spaces", summary: "List the spaces", group: .tabs) { parser, _ in
+            _ = try positionals(&parser, 0...0, "spaces")
+            return Request(method: "spaces.list")
+        },
+        Command(names: ["space"], usage: "space <name|number>", summary: "Show a space in the window in front", group: .tabs) { parser, _ in
+            let values = try positionals(&parser, 1...20, "space <name>")
+            return Request(method: "spaces.switch", params: ["space": values.joined(separator: " ")])
+        },
+        Command(names: ["history"], usage: "history [words] [--days N] [--limit N] [--space S]",
+                summary: "Pages visited lately, newest first", group: .tabs) { parser, _ in
+            var params: [String: Any] = [:]
+            if let days = parser.option("--days") { params["days"] = Double(days) ?? 7 }
+            if let limit = try parser.int("--limit", "-n") { params["limit"] = limit }
+            if let space = parser.option("--space") { params["space"] = space }
+            params["query"] = try parser.positionals().joined(separator: " ")
+            return Request(method: "history.search", params: params)
+        },
+
+        // Reading a page
+        Command(names: ["snapshot", "snap"], usage: "snapshot [-i] [-s <selector>] [--diff] [--all] [--full] [--limit N]",
+                summary: "The page as an outline of landmarks, headings, text and controls, each with a ref (@e12)", group: .reading,
+                details: """
+                -i          only the controls (links, buttons, fields…): shorter, for finding what to act on
+                -s <sel>    only a part of the page
+                --diff      only what changed since this session's last snapshot of the page (refs stay the same)
+                --all       the whole page even while a modal dialog is open
+                --full      don't cut a long page short (24,000 characters by default; --limit N)
+                Act on an element by its ref: `click @e12`, `fill @e7 "text"`.
+                """) { parser, _ in
+            var params: [String: Any] = [
+                "interactive": parser.flag("-i", "--interactive"),
+                "diff": parser.flag("-d", "--diff"),
+                "all": parser.flag("--all"),
+                "full": parser.flag("--full"),
+            ]
+            if let selector = parser.option("-s", "--selector") { params["selector"] = selector }
+            if let limit = try parser.int("--limit") { params["limit"] = limit }
+            _ = try positionals(&parser, 0...0, "snapshot [-i] [-s <selector>] [--diff]")
+            return Request(method: "page.snapshot", params: params)
+        },
+        Command(names: ["read"], usage: "read [-s <selector>] [--limit N]",
+                summary: "The page's readable text as Markdown, its links included", group: .reading) { parser, _ in
+            var params: [String: Any] = [:]
+            if let selector = parser.option("-s", "--selector") { params["selector"] = selector }
+            if let limit = try parser.int("--limit") { params["limit"] = limit }
+            _ = try positionals(&parser, 0...0, "read")
+            return Request(method: "page.read", params: params)
+        },
+        Command(names: ["text"], usage: "text [<selector>] [--limit N]", summary: "The text of the page, or of an element", group: .reading) { parser, _ in
+            var params: [String: Any] = [:]
+            if let limit = try parser.int("--limit") { params["limit"] = limit }
+            if let selector = try positionals(&parser, 0...1, "text [<selector>]").first { params["selector"] = selector }
+            return Request(method: "page.text", params: params)
+        },
+        Command(names: ["links"], usage: "links [<pattern>] [--limit N]", summary: "The page's links, or those matching a pattern", group: .reading) { parser, _ in
+            var params: [String: Any] = [:]
+            if let limit = try parser.int("--limit") { params["limit"] = limit }
+            if let pattern = try positionals(&parser, 0...1, "links [<pattern>]").first { params["pattern"] = pattern }
+            return Request(method: "page.links", params: params)
+        },
+        Command(names: ["get"], usage: "get <title|url|count|text|html|value|attr|box|styles|role|name> [<selector>] [<attribute>]",
+                summary: "A value from the page or an element", group: .reading, brief: "get <what> [<selector>]") { parser, _ in
+            var params: [String: Any] = [:]
+            try element(&parser, &params)
+            let values = try positionals(&parser, 1...3, "get <what> [<selector>] [<attribute>]")
+            params["what"] = values[0]
+            if values.count > 1 { params["selector"] = values[1] }
+            if values.count > 2 { params["name"] = values[2] }
+            return Request(method: "page.get", params: params)
+        },
+        Command(names: ["is"], usage: "is <visible|hidden|enabled|disabled|checked|unchecked|editable|focused|inviewport|present> <selector>",
+                summary: "Whether an element is in a state (prints true or false)", group: .reading, brief: "is <state> <selector>") { parser, _ in
+            var params: [String: Any] = [:]
+            try element(&parser, &params)
+            let values = try positionals(&parser, 2...2, "is <state> <selector>")
+            params["state"] = values[0]
+            params["selector"] = values[1]
+            return Request(method: "page.is", params: params)
+        },
+        Command(names: ["find"], usage: "find <role|text|label|placeholder|alt|title|testid> <value> [<action> [<text>]] [--name N] [--exact]",
+                summary: "Elements by what they are or say; optionally act on the one found", group: .reading,
+                details: """
+                find role button --name "Sign in"       list the matching buttons with their refs
+                find label "Email" fill "me@site.com"   fill the field labelled Email
+                find text "Accept" click --first        click the first of several matches (--nth N picks another)
+                Actions: click, dblclick, hover, fill, check, uncheck, focus, text.
+                """, brief: "find <by> <value> [<action>]") { parser, _ in
+            var params: [String: Any] = ["exact": parser.flag("--exact"), "first": parser.flag("--first")]
+            if let name = parser.option("--name") { params["name"] = name }
+            try element(&parser, &params)
+            let values = try positionals(&parser, 2...4, "find <by> <value> [<action> [<text>]]")
+            params["by"] = values[0]
+            params["value"] = values[1]
+            if values.count > 2 { params["action"] = values[2] }
+            if values.count > 3 { params["text"] = values[3] }
+            return Request(method: "page.find", params: params)
+        },
+
+        // Acting in a page
+        Command(names: ["click"], usage: "click <selector> [--count N] [--button right] [--modifiers Meta,Shift] [--js] [--force]",
+                summary: "Click an element as the person would", group: .acting,
+                details: """
+                The pointer moves to the element's middle and clicks there: if something else covers it,
+                the click is refused (--force clicks anyway, --js clicks with a script instead).
+                Selectors: a ref (@e12), CSS, text=Sign in, role=button[name="Save"], label=Email,
+                placeholder=…, testid=…, alt=…, title=…, or XPath (//button[2]). --nth N picks a match (from 0).
+                """) { parser, _ in
+            var params: [String: Any] = ["js": parser.flag("--js"), "force": parser.flag("--force")]
+            if let count = try parser.int("--count") { params["count"] = count }
+            if let button = parser.option("--button") { params["button"] = button }
+            params["modifiers"] = parser.options("--modifiers")
+            try element(&parser, &params)
+            params["selector"] = try positionals(&parser, 1...1, "click <selector>")[0]
+            return Request(method: "page.click", params: params)
+        },
+        Command(names: ["dblclick"], usage: "dblclick <selector>", summary: "Double-click an element", group: .acting) { parser, _ in
+            var params: [String: Any] = ["count": 2, "force": parser.flag("--force")]
+            try element(&parser, &params)
+            params["selector"] = try positionals(&parser, 1...1, "dblclick <selector>")[0]
+            return Request(method: "page.click", params: params)
+        },
+        Command(names: ["hover"], usage: "hover <selector>", summary: "Move the pointer over an element", group: .acting) { parser, _ in
+            var params: [String: Any] = [:]
+            try element(&parser, &params)
+            params["selector"] = try positionals(&parser, 1...1, "hover <selector>")[0]
+            return Request(method: "page.hover", params: params)
+        },
+        Command(names: ["fill"], usage: "fill <selector> <text>", summary: "Replace what's in a field with text, as typed", group: .acting) { parser, _ in
+            var params: [String: Any] = [:]
+            try element(&parser, &params)
+            let values = try positionals(&parser, 1...2, "fill <selector> <text>")
+            params["selector"] = values[0]
+            params["text"] = values.count > 1 ? values[1] : ""
+            return Request(method: "page.fill", params: params)
+        },
+        Command(names: ["type"], usage: "type [<selector>] <text> [--keys]",
+                summary: "Type text where the caret is, or at the end of a field (--keys: a key press per character)", group: .acting) { parser, _ in
+            var params: [String: Any] = ["keys": parser.flag("--keys")]
+            try element(&parser, &params)
+            let values = try positionals(&parser, 1...2, "type [<selector>] <text>")
+            if values.count == 2 { params["selector"] = values[0] }
+            params["text"] = values.last ?? ""
+            return Request(method: "page.type", params: params)
+        },
+        Command(names: ["press", "key"], usage: "press <key>…", summary: "Press keys: Enter, Tab, Escape, ArrowDown, Meta+A, Shift+Tab…", group: .acting) { parser, _ in
+            Request(method: "page.press", params: ["keys": try positionals(&parser, 1...50, "press <key>…")])
+        },
+        Command(names: ["select"], usage: "select <selector> <option>… [--index]",
+                summary: "Choose options in a menu by value or label (--index: by position, from 0)", group: .acting) { parser, _ in
+            var params: [String: Any] = ["index": parser.flag("--index")]
+            try element(&parser, &params)
+            let values = try positionals(&parser, 2...100, "select <selector> <option>…")
+            params["selector"] = values[0]
+            params["values"] = Array(values.dropFirst())
+            return Request(method: "page.select", params: params)
+        },
+        Command(names: ["check"], usage: "check <selector>", summary: "Check a checkbox, radio button or switch", group: .acting) { parser, _ in
+            var params: [String: Any] = ["checked": true]
+            try element(&parser, &params)
+            params["selector"] = try positionals(&parser, 1...1, "check <selector>")[0]
+            return Request(method: "page.check", params: params)
+        },
+        Command(names: ["uncheck"], usage: "uncheck <selector>", summary: "Uncheck a checkbox or switch", group: .acting) { parser, _ in
+            var params: [String: Any] = ["checked": false]
+            try element(&parser, &params)
+            params["selector"] = try positionals(&parser, 1...1, "uncheck <selector>")[0]
+            return Request(method: "page.check", params: params)
+        },
+        Command(names: ["focus"], usage: "focus <selector>", summary: "Focus an element", group: .acting) { parser, _ in
+            var params: [String: Any] = [:]
+            try element(&parser, &params)
+            params["selector"] = try positionals(&parser, 1...1, "focus <selector>")[0]
+            return Request(method: "page.focus", params: params)
+        },
+        Command(names: ["scroll"], usage: "scroll [up|down|left|right|top|bottom] [<pixels>] [-s <selector>]",
+                summary: "Scroll the page, or an element that scrolls", group: .acting, brief: "scroll [<direction>] [<pixels>]") { parser, _ in
+            var params: [String: Any] = [:]
+            if let selector = parser.option("-s", "--selector") { params["selector"] = selector }
+            let values = try positionals(&parser, 0...2, "scroll [direction] [pixels]")
+            if let direction = values.first { params["direction"] = direction }
+            if values.count > 1 {
+                guard let amount = Int(values[1]) else { throw CommandLineError.usage("Scroll by a number of pixels, not “\(values[1])”.") }
+                params["amount"] = amount
+            }
+            return Request(method: "page.scroll", params: params)
+        },
+        Command(names: ["scrollintoview", "scrollto"], usage: "scrollintoview <selector>", summary: "Scroll an element into view", group: .acting) { parser, _ in
+            var params: [String: Any] = [:]
+            try element(&parser, &params)
+            params["selector"] = try positionals(&parser, 1...1, "scrollintoview <selector>")[0]
+            return Request(method: "page.scrollIntoView", params: params)
+        },
+        Command(names: ["eval"], usage: "eval <script|-> [--isolated]",
+                summary: "Run JavaScript in the page and print its result (- reads the script from standard input)", group: .acting,
+                details: """
+                An expression gives its value (`eval document.title`); statements give what they return
+                (`eval 'const n = document.links.length; return n'`). Promises are awaited. --isolated runs it
+                out of the page's scripts' reach, in a world of Klar's own that shares the page's DOM.
+                """) { parser, _ in
+            let isolated = parser.flag("--isolated")
+            let values = try positionals(&parser, 1...1, "eval <script>")
+            var code = values[0]
+            if code == "-" {
+                code = String(decoding: FileHandle.standardInput.readDataToEndOfFile(), as: UTF8.self)
+            }
+            return Request(method: "page.eval", params: ["code": code, "isolated": isolated])
+        },
+
+        // Waiting and going places
+        Command(names: ["wait"], usage: "wait [<selector>|<ms>] [--state visible|hidden|attached|detached] [--text T] [--url U] [--load] [--fn JS]",
+                summary: "Wait for an element, text, an address, the page to load, a script to be true, or some time", group: .navigating,
+                details: """
+                wait @e5                       until it's visible (--state hidden: until it's gone)
+                wait --text "Order placed"     until the page says it
+                wait --url "*/checkout*"       until the address matches (* for anything, else a part of it)
+                wait --load                    until the page has loaded
+                wait --fn "window.ready"       until the script is true
+                wait 500                       half a second
+                10 seconds at most unless --timeout says otherwise.
+                """) { parser, _ in
+            var params: [String: Any] = ["load": parser.flag("--load")]
+            if let state = parser.option("--state") { params["state"] = state }
+            if let text = parser.option("--text") { params["text"] = text }
+            if let url = parser.option("--url") { params["url"] = url }
+            if let script = parser.option("--fn") { params["fn"] = script }
+            if let value = try positionals(&parser, 0...1, "wait [<selector>|<ms>]").first {
+                if let milliseconds = Int(value) { params["ms"] = milliseconds } else { params["selector"] = value }
+            }
+            return Request(method: "page.wait", params: params)
+        },
+        Command(names: ["navigate", "goto"], usage: "navigate <url|search> [--no-wait]",
+                summary: "Load an address in the session's tab (the person's too, once it's the session's)", group: .navigating) { parser, _ in
+            var params: [String: Any] = [:]
+            if parser.flag("--no-wait") { params["wait"] = false }
+            params["url"] = try positionals(&parser, 1...1, "navigate <url>")[0]
+            return Request(method: "page.navigate", params: params)
+        },
+        Command(names: ["back"], usage: "back", summary: "Go back", group: .navigating) { parser, _ in
+            _ = try positionals(&parser, 0...0, "back")
+            return Request(method: "page.back")
+        },
+        Command(names: ["forward"], usage: "forward", summary: "Go forward", group: .navigating) { parser, _ in
+            _ = try positionals(&parser, 0...0, "forward")
+            return Request(method: "page.forward")
+        },
+        Command(names: ["reload"], usage: "reload [--hard]", summary: "Reload the page (--hard: without the cache)", group: .navigating) { parser, _ in
+            let hard = parser.flag("--hard")
+            _ = try positionals(&parser, 0...0, "reload")
+            return Request(method: "page.reload", params: ["hard": hard])
+        },
+        Command(names: ["stop"], usage: "stop", summary: "Stop loading the page", group: .navigating) { parser, _ in
+            _ = try positionals(&parser, 0...0, "stop")
+            return Request(method: "page.stop")
+        },
+        Command(names: ["info", "url", "title"], usage: "info", summary: "The page's title and address", group: .navigating) { parser, _ in
+            _ = try positionals(&parser, 0...0, "info")
+            return Request(method: "page.info")
+        },
+
+        // Pictures
+        Command(names: ["screenshot"], usage: "screenshot [<path>] [-s <selector>] [--format png|jpeg] [--quality N]",
+                summary: "Save a picture of what the tab shows, or of an element (to a temporary file without a path)", group: .pictures) { parser, _ in
+            var params: [String: Any] = [:]
+            if let selector = parser.option("-s", "--selector") { params["selector"] = selector }
+            if let format = parser.option("--format") { params["format"] = format }
+            if let quality = try parser.int("--quality") { params["quality"] = quality }
+            try element(&parser, &params)
+            let values = try positionals(&parser, 0...1, "screenshot [<path>]")
+            let jpeg = ["jpeg", "jpg"].contains((params["format"] as? String)?.lowercased() ?? "")
+                || values.first.map { $0.lowercased().hasSuffix(".jpg") || $0.lowercased().hasSuffix(".jpeg") } == true
+            if jpeg { params["format"] = "jpeg" }
+            return Request(method: "page.screenshot", params: params,
+                           savesFile: values.first ?? defaultFile("screenshot", jpeg ? "jpg" : "png"))
+        },
+        Command(names: ["pdf"], usage: "pdf [<path>]", summary: "Save the page as a PDF", group: .pictures) { parser, _ in
+            let values = try positionals(&parser, 0...1, "pdf [<path>]")
+            return Request(method: "page.pdf", savesFile: values.first ?? defaultFile("page", "pdf"))
+        },
+
+        // More
+        Command(names: ["status"], usage: "status", summary: "Klar's version and windows, and this session", group: .more) { parser, _ in
+            _ = try positionals(&parser, 0...0, "status")
+            return Request(method: "klar.status")
+        },
+        Command(names: ["methods"], usage: "methods [<prefix>]", summary: "List the methods Klar answers, for `call`", group: .more) { parser, _ in
+            let values = try positionals(&parser, 0...1, "methods [<prefix>]")
+            return Request(method: "methods", params: values.first.map { ["name": $0] } ?? [:])
+        },
+    ]
+
+    // MARK: - Local commands
+
+    typealias LocalCommand = @Sendable (inout [String], inout KlarCLI.GlobalOptions) throws -> Int32
+
+    static let local: [String: LocalCommand] = [
+        "batch": { arguments, options in try batch(arguments, options: &options) },
+        "call": { arguments, options in try call(arguments, options: &options) },
+        "notes": { arguments, options in try KlarCLINotes.run(arguments, options: &options) },
+        "skills": { arguments, options in try KlarCLISkill.run(arguments, options: options) },
+    ]
+
+    private static let localHelp: [(usage: String, brief: String, summary: String)] = [
+        ("batch [--bail] [<command>…]", "batch [<command>…]",
+         "Run commands one after another, from the arguments or a line each on standard input"),
+        ("call <method> [<json>|-]", "call <method> [<json>]", "Call one of Klar's methods with parameters as JSON"),
+        ("notes [add <text> | remove <n> | clear | --all] [--site S]", "notes [add|remove|clear]", "Notes you keep about a site, for next time"),
+        ("skills [install|remove|status|show] [--agent claude-code|codex|general] [--project]", "skills [install|status]",
+         "Teach a coding agent to use this command"),
+    ]
+
+    /// Runs commands over one connection, stopping at the first failure
+    /// with `--bail`
+    private static func batch(_ arguments: [String], options: inout KlarCLI.GlobalOptions) throws -> Int32 {
+        var parser = ArgumentParser(arguments)
+        let bails = parser.flag("--bail")
+        var lines = try parser.positionals()
+        if lines.isEmpty {
+            let input = String(decoding: FileHandle.standardInput.readDataToEndOfFile(), as: UTF8.self)
+            lines = input.components(separatedBy: .newlines)
+        }
+        let commands = try lines.map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty && !$0.hasPrefix("#") }
+            .map { try ArgumentParser.split($0) }
+        guard !commands.isEmpty else { throw CommandLineError.usage("No commands to run.", remedy: "`klar batch \"open example.com\" \"snapshot -i\"`") }
+        let connection = try KlarCLI.Connection.open(launching: options.launches)
+        var status: Int32 = 0
+        for (index, words) in commands.enumerated() {
+            var words = words
+            if words.first == CommandLineProtocol.commandName || words.first == "klar" { words.removeFirst() }
+            if !options.json { print("[\(index + 1)/\(commands.count)] \(words.joined(separator: " "))") }
+            var lineOptions = options
+            let result: Int32
+            do {
+                try lineOptions.apply(&words)
+                guard words.first != "batch" else { throw CommandLineError.usage("A batch can't run another batch.") }
+                result = try KlarCLI.runCommand(words, options: &lineOptions, connection: connection)
+            } catch let error as CommandLineError {
+                KlarCLI.printError(error, json: options.json)
+                result = error.code == "usage" ? KlarCLI.Exit.usage : KlarCLI.Exit.failed
+            }
+            if result != 0 {
+                status = KlarCLI.Exit.failed
+                if bails {
+                    if !options.json { KlarCLI.printStandardError("Stopped: \(commands.count - index - 1) command(s) not run.") }
+                    break
+                }
+            }
+        }
+        return status
+    }
+
+    private static func call(_ arguments: [String], options: inout KlarCLI.GlobalOptions) throws -> Int32 {
+        var parser = ArgumentParser(arguments)
+        let values = try parser.positionals()
+        guard let method = values.first, values.count <= 2 else {
+            throw CommandLineError.usage("Usage: \(CommandLineProtocol.commandName) call <method> [<json>|-]", remedy: "`klar methods` lists them.")
+        }
+        var params: [String: Any] = [:]
+        if values.count == 2 {
+            let text = values[1] == "-" ? String(decoding: FileHandle.standardInput.readDataToEndOfFile(), as: UTF8.self) : values[1]
+            guard let object = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any] else {
+                throw CommandLineError.usage("The parameters aren't a JSON object: \(text)")
+            }
+            params = object
+        }
+        var request = Request(method: method, params: params)
+        if let tab = options.tab, request.params["tab"] == nil { request.params["tab"] = tab }
+        if let timeout = options.timeout, request.params["timeout"] == nil { request.params["timeout"] = timeout }
+        let connection = try KlarCLI.Connection.open(launching: options.launches)
+        let response = try connection.ask(method, params: request.params, options: options)
+        return KlarCLI.output(response, request: request, options: options)
+    }
+
+    // MARK: - Help
+
+    static func help(for name: String?) -> String {
+        let command = CommandLineProtocol.commandName
+        if let name {
+            if let found = Self.command(named: name) {
+                var lines = ["Usage: \(command) \(found.usage)", "", found.summary + "."]
+                if !found.details.isEmpty { lines += ["", found.details] }
+                if found.names.count > 1 { lines += ["", "Also: " + found.names.dropFirst().joined(separator: ", ")] }
+                return lines.joined(separator: "\n")
+            }
+            if let found = localHelp.first(where: { $0.usage.hasPrefix(name + " ") || $0.usage == name }) {
+                return "Usage: \(command) \(found.usage)\n\n\(found.summary)."
+            }
+            return "“\(name)” isn't a command. `\(command) help` lists them."
+        }
+        var lines = [
+            "\(command): control Klar from the command line, in the person's own browser.",
+            "",
+            "  \(command) open example.com        load a page in this session's tab (opened in the background)",
+            "  \(command) snapshot -i             its controls, each with a ref",
+            "  \(command) click @e3               act on them",
+            "  \(command) snapshot -i --diff      see what changed",
+            "",
+        ]
+        // The usage without its options: "click <selector>"
+        func brief(_ command: Command) -> String {
+            if let brief = command.brief { return brief }
+            guard let range = command.usage.range(of: " [-") else { return command.usage }
+            return String(command.usage[..<range.lowerBound])
+        }
+        let width = (all.map { brief($0).count } + localHelp.map(\.brief.count)).max() ?? 30
+        func row(_ usage: String, _ summary: String) -> String {
+            "  " + usage.padding(toLength: width, withPad: " ", startingAt: 0) + "  " + summary
+        }
+        for group in Group.allCases {
+            lines.append(group.rawValue + ":")
+            lines += all.filter { $0.group == group }.map { row(brief($0), $0.summary) }
+            if group == .more { lines += localHelp.map { row($0.brief, $0.summary) } }
+            lines.append("")
+        }
+        lines += [
+            "Options for any command:",
+            "  -t, --tab <tab>            act on this tab (a handle from `tabs`, or `active`) instead of the session's",
+            "  --session <name>           whose tab: each session has its own (default: $KLAR_SESSION, or the agent's)",
+            "  --json                     answer as JSON: {\"success\", \"data\", \"error\"}",
+            "  --timeout <time>           how long to wait (10s, 500ms, 2m)",
+            "  -o, --out <file>           write the answer to a file",
+            "  --no-changes               don't report what an action changed on the page",
+            "  --max-output <n>           cut text longer than n characters (12,000 when not a terminal)",
+            "  --full-output              never cut it",
+            "  --no-content-boundaries    don't mark text from pages (marked when not a terminal)",
+            "  --no-launch                fail rather than open Klar",
+            "",
+            "Selectors: a ref from a snapshot (@e12), CSS, text=…, role=button[name=\"…\"], label=…, placeholder=…,",
+            "testid=…, alt=…, title=…, or XPath (//…). `\(command) help <command>` says more about one.",
+            "Klar must allow it: Settings › General › Command Line. A tab a program acts in says so, with Stop.",
+        ]
+        return lines.joined(separator: "\n")
+    }
+}
+
+/// Notes about sites, kept by the command for the agents that use it: what
+/// worked, where things are. In the command's folder, by site.
+nonisolated enum KlarCLINotes {
+    private static var file: URL {
+        CommandLineProtocol.commandFolder.appendingPathComponent("Notes.json")
+    }
+
+    private static func load() -> [String: [String]] {
+        guard let data = try? Data(contentsOf: file),
+              let notes = try? JSONSerialization.jsonObject(with: data) as? [String: [String]] else { return [:] }
+        return notes
+    }
+
+    private static func save(_ notes: [String: [String]]) throws {
+        try FileManager.default.createDirectory(at: CommandLineProtocol.commandFolder, withIntermediateDirectories: true)
+        let data = try JSONSerialization.data(withJSONObject: notes, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
+        try data.write(to: file, options: .atomic)
+    }
+
+    static func run(_ arguments: [String], options: inout KlarCLI.GlobalOptions) throws -> Int32 {
+        var parser = ArgumentParser(arguments)
+        let showsAll = parser.flag("--all")
+        var site = parser.option("--site")
+        var values = try parser.positionals()
+        var notes = load()
+        if showsAll {
+            let lines = notes.keys.sorted().flatMap { host in [host + ":"] + (notes[host] ?? []).enumerated().map { "  \($0.offset + 1). \($0.element)" } }
+            print(options.json ? json(notes) : (lines.isEmpty ? "No notes." : lines.joined(separator: "\n")))
+            return 0
+        }
+        if site == nil {
+            site = try currentSite(options: options)
+        }
+        guard let host = site.map(normalized), !host.isEmpty else {
+            throw CommandLineError.usage("Which site? The session has no page.", remedy: "Name one with --site example.com.")
+        }
+        let action = values.first
+        if action == "add" || action == "remove" || action == "clear" { values.removeFirst() }
+        switch action {
+        case "add":
+            let text = values.joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty else { throw CommandLineError.usage("Write the note: notes add <text>") }
+            notes[host, default: []].append(text)
+            try save(notes)
+            print(options.json ? json(["site": host, "notes": notes[host] ?? []]) : "✓ Noted for \(host)")
+        case "remove":
+            guard let number = values.first.flatMap(Int.init), var list = notes[host], list.indices.contains(number - 1) else {
+                throw CommandLineError.usage("Name the note's number: notes remove <n>")
+            }
+            list.remove(at: number - 1)
+            notes[host] = list.isEmpty ? nil : list
+            try save(notes)
+            print(options.json ? json(["site": host, "notes": notes[host] ?? []]) : "✓ Removed note \(number) for \(host)")
+        case "clear":
+            notes[host] = nil
+            try save(notes)
+            print(options.json ? json(["site": host, "notes": [String]()]) : "✓ No notes for \(host)")
+        default:
+            guard values.isEmpty else { throw CommandLineError.usage("notes takes add, remove or clear.") }
+            let list = notes[host] ?? []
+            print(options.json ? json(["site": host, "notes": list])
+                  : list.isEmpty ? "No notes for \(host)." : ([host + ":"] + list.enumerated().map { "  \($0.offset + 1). \($0.element)" }).joined(separator: "\n"))
+        }
+        return 0
+    }
+
+    private static func normalized(_ site: String) -> String {
+        let host = URL(string: site.contains("://") ? site : "https://" + site)?.host() ?? site
+        return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host.lowercased()
+    }
+
+    /// The site of the session's page, asked of Klar
+    private static func currentSite(options: KlarCLI.GlobalOptions) throws -> String? {
+        let connection = try KlarCLI.Connection.open(launching: false)
+        var params: [String: Any] = [:]
+        if let tab = options.tab { params["tab"] = tab }
+        let response = try connection.ask("page.info", params: params, options: options)
+        let data = (response["result"] as? [String: Any])?["data"] as? [String: Any]
+        return (data?["url"] as? String).flatMap { URL(string: $0)?.host() }
+    }
+
+    private static func json(_ value: Any) -> String {
+        let envelope: [String: Any] = ["success": true, "data": value]
+        return (try? JSONSerialization.data(withJSONObject: envelope, options: [.sortedKeys, .withoutEscapingSlashes]))
+            .map { String(decoding: $0, as: UTF8.self) } ?? "{}"
+    }
+}

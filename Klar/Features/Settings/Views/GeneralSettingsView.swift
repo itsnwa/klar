@@ -141,6 +141,8 @@ struct GeneralSettingsView: View {
                 }
                 .disabled(isDebugBuild)
             }
+
+            CommandLineSettingsSection(settingsManager: settingsManager)
         }
         .onAppear {
             checkDefaultBrowserStatus()

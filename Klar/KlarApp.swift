@@ -79,6 +79,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // Opened again, or updated, Klar picks up Apple Passwords without a
         // new code.
         ApplePasswordsManager.shared.handOver()
+
+        CommandLineServer.shared.stopForTermination()
     }
 
     /// Disable focus ring on the window's content view. Not again on every
@@ -169,6 +171,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // reading its state) would hold up the window.
         CloudSyncManager.shared.start()
         AppUpdater.shared.start()
+        CommandLineServer.shared.start()
 
         // Apple Passwords, if Klar was paired with it when
         // it last quit
@@ -488,13 +491,17 @@ struct BrowserWindowCommands: Commands {
 }
 
 /// Klar's executable is also the keeper that holds Apple's Passwords helper
-/// for a while after Klar quits (ApplePasswordsHandover), which has to start
-/// before any of the app does.
+/// for a while after Klar quits (ApplePasswordsHandover), and the `klar`
+/// command (`KlarCLI`), each of which has to start before any of the app
+/// does.
 @main
 enum KlarMain {
     @MainActor static func main() {
         if CommandLine.arguments.dropFirst().first == ApplePasswordsHandover.keeperArgument {
             ApplePasswordsHandover.runKeeper()
+        }
+        if KlarCLI.isInvoked {
+            KlarCLI.run()
         }
         KlarApp.main()
     }

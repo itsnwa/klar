@@ -70,9 +70,15 @@ class BrowserTab: ObservableObject, Identifiable, Equatable, Codable {
     @Published var isUnresponsive = false
 
     /// The extension controlling the page through chrome.debugger, by name:
-    /// its pane says so, with Stop (`ExtensionControlBar`). Set by
+    /// its pane says so, with Stop (`ControlBar`). Set by
     /// `ExtensionDebuggerCompatibility`. Not saved.
     @Published var controllingExtension: String?
+
+    /// The program controlling the page with the `klar` command, by name
+    /// ("Claude Code"): its pane says so, with Stop (`ControlBar`), and its
+    /// web view stays in its window while it's in the background. Set by
+    /// `CommandLineControl`. Not saved.
+    @Published var controllingCommandLine: String?
 
     /// What the page's badge says (the Badging API, from the page or its
     /// site's service worker; WebNotifications): a count or a dot on the

@@ -7,6 +7,18 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		51D48C29D6AED6C8C31655F1 /* CommandLineProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8FC5D7E6815970355CAA86B5 /* CommandLineProtocol.swift */; };
+		E5D84A00F826A0E56699AC9D /* KlarCLI.swift in Sources */ = {isa = PBXBuildFile; fileRef = C84D758321F76EB1ED99EDA3 /* KlarCLI.swift */; };
+		EAF8B2E194528153AF87EE59 /* KlarCLICommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = B842D0E77F7D621CACDBB2A5 /* KlarCLICommands.swift */; };
+		F3549D0174D3ABC81F8C48A6 /* KlarCLISkill.swift in Sources */ = {isa = PBXBuildFile; fileRef = 69C30C94206F990AF86847D7 /* KlarCLISkill.swift */; };
+		2D28826DB7063A75F96133DA /* CommandLineServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = ECA3666D317EC872A76F507B /* CommandLineServer.swift */; };
+		2F469686A890F59897D9BC56 /* CommandLineLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA8C6FCDEAD16CC2133748D8 /* CommandLineLink.swift */; };
+		4A4857F2BA9C076C6908FAF7 /* CommandLineControl.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F95EBD41F78D41199773665 /* CommandLineControl.swift */; };
+		3E37D5C00CBE071FAC1F911D /* CommandLineMethods.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B730408918DABE995BBFC3C /* CommandLineMethods.swift */; };
+		B3926A0CAF3ADB3BA3879F3F /* CommandLineMethods+Klar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F666A62157B9EC646DD9CB0 /* CommandLineMethods+Klar.swift */; };
+		E1B7FD99E9D176E2131EE77D /* CommandLineMethods+Page.swift in Sources */ = {isa = PBXBuildFile; fileRef = 40A5324D538287E1365D5E73 /* CommandLineMethods+Page.swift */; };
+		E2D7A62ACBD6AAA490AE980F /* CommandLinePageScript.swift in Sources */ = {isa = PBXBuildFile; fileRef = 58421DBDABD8D5B358BD7467 /* CommandLinePageScript.swift */; };
+		84EB36A7FE5BA14B02DC99BF /* CommandLineSettingsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = E36AFE557DC80A5238FFD2C5 /* CommandLineSettingsSection.swift */; };
 		0030FAB4E145720AF020E3B4 /* TOMLSettingsManager+CloudSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = D81889900C83C35040A056B5 /* TOMLSettingsManager+CloudSync.swift */; };
 		0561CE92C53CCC6C96A0A8BA /* SidebarHistoryAppKitBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 267201617A2AC33834B1B85A /* SidebarHistoryAppKitBridge.swift */; };
 		061AB1B2B6CE85B80421AD22 /* SavedPasswordsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F979D482C71320B4C28E3A04 /* SavedPasswordsView.swift */; };
@@ -172,6 +184,7 @@
 		B3717DE42DF2F90100B5747A /* EmptyStateView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3717DE32DF2F90100B5747A /* EmptyStateView.swift */; };
 		B3717DEC2DF2F92300B5747A /* TabWebView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3717DEB2DF2F92300B5747A /* TabWebView.swift */; };
 		B3717DEE2DF2F92700B5747A /* TabWebViewCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3717DED2DF2F92700B5747A /* TabWebViewCoordinator.swift */; };
+		76004A91A7EC6DA84994322C /* WebViewInput.swift in Sources */ = {isa = PBXBuildFile; fileRef = BAE8F9D1C86E70556F4040C9 /* WebViewInput.swift */; };
 		B3717DF12DF2FE1000B5747A /* BrowserTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3717DEF2DF2FE1000B5747A /* BrowserTab.swift */; };
 		B3717DF42DF2FE2800B5747A /* DownloadItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3717DF22DF2FE2800B5747A /* DownloadItem.swift */; };
 		B3717DF72DF2FE3200B5747A /* SidebarModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3717DF52DF2FE3200B5747A /* SidebarModels.swift */; };
@@ -262,6 +275,18 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		8FC5D7E6815970355CAA86B5 /* CommandLineProtocol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommandLineProtocol.swift; sourceTree = "<group>"; };
+		C84D758321F76EB1ED99EDA3 /* KlarCLI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KlarCLI.swift; sourceTree = "<group>"; };
+		B842D0E77F7D621CACDBB2A5 /* KlarCLICommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KlarCLICommands.swift; sourceTree = "<group>"; };
+		69C30C94206F990AF86847D7 /* KlarCLISkill.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KlarCLISkill.swift; sourceTree = "<group>"; };
+		ECA3666D317EC872A76F507B /* CommandLineServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommandLineServer.swift; sourceTree = "<group>"; };
+		AA8C6FCDEAD16CC2133748D8 /* CommandLineLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommandLineLink.swift; sourceTree = "<group>"; };
+		0F95EBD41F78D41199773665 /* CommandLineControl.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommandLineControl.swift; sourceTree = "<group>"; };
+		6B730408918DABE995BBFC3C /* CommandLineMethods.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommandLineMethods.swift; sourceTree = "<group>"; };
+		2F666A62157B9EC646DD9CB0 /* CommandLineMethods+Klar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CommandLineMethods+Klar.swift"; sourceTree = "<group>"; };
+		40A5324D538287E1365D5E73 /* CommandLineMethods+Page.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "CommandLineMethods+Page.swift"; sourceTree = "<group>"; };
+		58421DBDABD8D5B358BD7467 /* CommandLinePageScript.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommandLinePageScript.swift; sourceTree = "<group>"; };
+		E36AFE557DC80A5238FFD2C5 /* CommandLineSettingsSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommandLineSettingsSection.swift; sourceTree = "<group>"; };
 		00C064991C854CF518A45389 /* ICloudSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ICloudSettingsView.swift; sourceTree = "<group>"; };
 		013D5F893089C5DD5F955EBF /* ExtensionNativeMessaging.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExtensionNativeMessaging.swift; sourceTree = "<group>"; };
 		048A197E03C73981CA6B8DA4 /* SplitPaneControlsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SplitPaneControlsView.swift; sourceTree = "<group>"; };
@@ -423,6 +448,7 @@
 		B3717DE32DF2F90100B5747A /* EmptyStateView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmptyStateView.swift; sourceTree = "<group>"; };
 		B3717DEB2DF2F92300B5747A /* TabWebView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TabWebView.swift; sourceTree = "<group>"; };
 		B3717DED2DF2F92700B5747A /* TabWebViewCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TabWebViewCoordinator.swift; sourceTree = "<group>"; };
+		BAE8F9D1C86E70556F4040C9 /* WebViewInput.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebViewInput.swift; sourceTree = "<group>"; };
 		B3717DEF2DF2FE1000B5747A /* BrowserTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserTab.swift; sourceTree = "<group>"; };
 		B3717DF22DF2FE2800B5747A /* DownloadItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DownloadItem.swift; sourceTree = "<group>"; };
 		B3717DF52DF2FE3200B5747A /* SidebarModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarModels.swift; sourceTree = "<group>"; };
@@ -533,6 +559,49 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		B4B369041B51A48A38E19BAE /* CLI */ = {
+			isa = PBXGroup;
+			children = (
+				C84D758321F76EB1ED99EDA3 /* KlarCLI.swift */,
+				B842D0E77F7D621CACDBB2A5 /* KlarCLICommands.swift */,
+				69C30C94206F990AF86847D7 /* KlarCLISkill.swift */,
+			);
+			path = CLI;
+			sourceTree = "<group>";
+		};
+		12C789AB8664D794009F39E6 /* Managers */ = {
+			isa = PBXGroup;
+			children = (
+				ECA3666D317EC872A76F507B /* CommandLineServer.swift */,
+				AA8C6FCDEAD16CC2133748D8 /* CommandLineLink.swift */,
+				0F95EBD41F78D41199773665 /* CommandLineControl.swift */,
+				6B730408918DABE995BBFC3C /* CommandLineMethods.swift */,
+				2F666A62157B9EC646DD9CB0 /* CommandLineMethods+Klar.swift */,
+				40A5324D538287E1365D5E73 /* CommandLineMethods+Page.swift */,
+				58421DBDABD8D5B358BD7467 /* CommandLinePageScript.swift */,
+			);
+			path = Managers;
+			sourceTree = "<group>";
+		};
+		DB23EBB0A35DD29B68F9CDC6 /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				E36AFE557DC80A5238FFD2C5 /* CommandLineSettingsSection.swift */,
+			);
+			path = Views;
+			sourceTree = "<group>";
+		};
+		30CA6D2F30DB3E807032A06B /* CommandLine */ = {
+			isa = PBXGroup;
+			children = (
+				B4B369041B51A48A38E19BAE /* CLI */,
+				12C789AB8664D794009F39E6 /* Managers */,
+				DB23EBB0A35DD29B68F9CDC6 /* Views */,
+				8FC5D7E6815970355CAA86B5 /* CommandLineProtocol.swift */,
+			);
+			path = CommandLine;
+			sourceTree = "<group>";
+		};
 		0DE5AAB1ABB9A7CC00F6C0BD /* Managers */ = {
 			isa = PBXGroup;
 			children = (
@@ -969,6 +1038,7 @@
 				B3717DE32DF2F90100B5747A /* EmptyStateView.swift */,
 				B3717DEB2DF2F92300B5747A /* TabWebView.swift */,
 				B3717DED2DF2F92700B5747A /* TabWebViewCoordinator.swift */,
+				BAE8F9D1C86E70556F4040C9 /* WebViewInput.swift */,
 				B3WEBVIEW2024010100000000 /* WebViewContainerView.swift */,
 				B349BB942E02AC4C001D7C41 /* GeolocationBridge.swift */,
 				4C1FF36B616397D56A707A41 /* PageIconLoader.swift */,
@@ -1182,6 +1252,7 @@
 				BCEED74A4F0B8218398B320A /* LinkRouting */,
 				1FAE3CD36E103137B53D52C2 /* Onboarding */,
 				C38CEE8062E1E7FF39043FDB /* About */,
+				30CA6D2F30DB3E807032A06B /* CommandLine */,
 			);
 			path = Features;
 			sourceTree = "<group>";
@@ -1536,6 +1607,18 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				51D48C29D6AED6C8C31655F1 /* CommandLineProtocol.swift in Sources */,
+				E5D84A00F826A0E56699AC9D /* KlarCLI.swift in Sources */,
+				EAF8B2E194528153AF87EE59 /* KlarCLICommands.swift in Sources */,
+				F3549D0174D3ABC81F8C48A6 /* KlarCLISkill.swift in Sources */,
+				2D28826DB7063A75F96133DA /* CommandLineServer.swift in Sources */,
+				2F469686A890F59897D9BC56 /* CommandLineLink.swift in Sources */,
+				4A4857F2BA9C076C6908FAF7 /* CommandLineControl.swift in Sources */,
+				3E37D5C00CBE071FAC1F911D /* CommandLineMethods.swift in Sources */,
+				B3926A0CAF3ADB3BA3879F3F /* CommandLineMethods+Klar.swift in Sources */,
+				E1B7FD99E9D176E2131EE77D /* CommandLineMethods+Page.swift in Sources */,
+				E2D7A62ACBD6AAA490AE980F /* CommandLinePageScript.swift in Sources */,
+				84EB36A7FE5BA14B02DC99BF /* CommandLineSettingsSection.swift in Sources */,
 				1D718BF5375E0D8DF9DDB7E1 /* AppUpdater.swift in Sources */,
 				B461C9A82E780C2E6B1A3176 /* ReleaseNotes.swift in Sources */,
 				4AB0C1B8CF22B41529030EF7 /* Onboarding.swift in Sources */,
@@ -1736,6 +1819,7 @@
 				9874EED372AC3759E000BCB8 /* SidebarManager+SidebarImport.swift in Sources */,
 				3738DF5CF8975BF09679AA1D /* SidebarManager+Undo.swift in Sources */,
 				B3717DEE2DF2F92700B5747A /* TabWebViewCoordinator.swift in Sources */,
+				76004A91A7EC6DA84994322C /* WebViewInput.swift in Sources */,
 				B35B4F462E792B7300C29816 /* SettingsDetailContainer.swift in Sources */,
 				B35B4F472E792B7300C29816 /* SettingsRow.swift in Sources */,
 				1F0948D4AED7EC8843EE4C3D /* SettingsPageHeader.swift in Sources */,

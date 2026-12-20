@@ -67,7 +67,7 @@ struct SplitPanesView: View {
                         LockedPane(cornerRadius: paneCornerRadius)
                     } else if isOnScreen {
                         UnresponsivePane(tab: tab, cornerRadius: paneCornerRadius)
-                        ExtensionControlBar(tab: tab)
+                        ControlBar(tab: tab)
                     }
                 }
                 .layoutValue(key: SplitPaneRole.self, value: .tab(tab.id))
@@ -124,11 +124,13 @@ struct SplitPanesView: View {
     }
 
     /// Tabs that get a web view: those with content that aren't suspended,
-    /// plus those on screen — showing a suspended tab is what resumes it.
+    /// plus those on screen — showing a suspended tab is what resumes it —
+    /// and those a program controls with the `klar` command.
     private func liveTabs(onScreen: Set<UUID>) -> [BrowserTab] {
         guard canLoadPages else { return [] }
         return tabManager.tabs.filter {
-            !$0.isEmpty && (!$0.isSuspended || $0.id == activeTabID || onScreen.contains($0.id))
+            !$0.isEmpty && (!$0.isSuspended || $0.id == activeTabID || onScreen.contains($0.id)
+                            || $0.controllingCommandLine != nil)
         }
     }
 
@@ -531,23 +533,32 @@ private struct UnresponsivePane: View {
 }
 
 /// An extension controlling the page through chrome.debugger
-/// (`BrowserTab.controllingExtension`): a bar at the pane's top saying so,
+/// (`BrowserTab.controllingExtension`), or a program through the `klar`
+/// command (`controllingCommandLine`): a bar at the pane's top saying so,
 /// with Stop, which lets go of every tab the extension controls
-/// (`ExtensionDebuggerCompatibility.stopControlling`). Only in the hierarchy
-/// while it shows; the page takes clicks everywhere else.
-private struct ExtensionControlBar: View {
+/// (`ExtensionDebuggerCompatibility.stopControlling`), or of this tab for
+/// every program (`CommandLineControl.stop`). Only in the hierarchy while it
+/// shows; the page takes clicks everywhere else.
+private struct ControlBar: View {
     @ObservedObject var tab: BrowserTab
+
+    private var controller: String? {
+        tab.controllingExtension ?? tab.controllingCommandLine
+    }
 
     var body: some View {
         ZStack {
-            if let name = tab.controllingExtension {
+            if let name = controller {
                 HStack(spacing: 8) {
                     Image(systemName: "cursorarrow.motionlines")
                         .foregroundStyle(.secondary)
                     Text("\(name) is controlling this tab")
                         .lineLimit(1)
                     Button("Stop") {
-                        ExtensionManager.shared.extensionDebugger.stopControlling(tab.id)
+                        if tab.controllingExtension != nil {
+                            ExtensionManager.shared.extensionDebugger.stopControlling(tab.id)
+                        }
+                        CommandLineControl.shared.stop(tab.id)
                     }
                     .buttonStyle(.bordered)
                     .buttonBorderShape(.capsule)
@@ -565,7 +576,7 @@ private struct ExtensionControlBar: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .animation(.spring(response: 0.35, dampingFraction: 0.85), value: tab.controllingExtension)
+        .animation(.spring(response: 0.35, dampingFraction: 0.85), value: controller)
     }
 }
 
