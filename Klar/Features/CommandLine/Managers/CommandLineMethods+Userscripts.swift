@@ -90,10 +90,11 @@ extension CommandLineMethods {
         }
     }
 
-    /// A program wants a script running in the person's pages, which
-    /// reaches far more than the tabs it controls: the person says so in
-    /// Klar, on the window in front, or the request is refused
-    private static func askPerson(_ title: String, detail: String, button: String) async throws {
+    /// A program wants something that reaches far more than the tabs it
+    /// controls (a script in the person's pages, a hook): the person says
+    /// so in Klar, on the window in front, or the request is refused
+    static func askPerson(_ title: String, detail: String, button: String,
+                          declinedRemedy: String = "Don't ask again unless they want it: they can add it themselves with `klar userscript add`.") async throws {
         let alert = NSAlert()
         alert.messageText = title
         alert.informativeText = detail
@@ -109,8 +110,7 @@ extension CommandLineMethods {
             response = alert.runModal()
         }
         guard response == .alertFirstButtonReturn else {
-            throw CommandLineError("declined", "The person didn't allow it.",
-                                   remedy: "Don't ask again unless they want it: they can add it themselves with `klar userscript add`.")
+            throw CommandLineError("declined", "The person didn't allow it.", remedy: declinedRemedy)
         }
     }
 

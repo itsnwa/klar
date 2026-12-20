@@ -171,6 +171,7 @@ final class CommandLineDialogs {
         let dialog = Dialog(number: lastNumber, tabID: tabID, kind: kind, message: message, defaultText: defaultText,
                             origin: origin, allowsMultipleFiles: allowsMultipleFiles, allowsDirectories: allowsDirectories,
                             reply: reply, showToPerson: showToPerson)
+        CommandLineEvents.shared.dialogOpened(dialog)
         if kind == .fileChooser, let files = uploads.removeValue(forKey: tabID) {
             if files.count > 1, !allowsMultipleFiles {
                 uploadResults[tabID] = .tooMany
@@ -247,6 +248,7 @@ final class CommandLineDialogs {
         case (.dismiss, .leavePage): "dismissed: stayed on the page"
         case (.dismiss, _): "dismissed"
         }
+        CommandLineEvents.shared.dialogAnswered(dialog, how: verb + (how.map { " " + $0 } ?? ""))
         lastNumber += 1
         answered.append(Answered(number: lastNumber, tabID: dialog.tabID,
                                  summary: dialog.summary + " " + verb + (how.map { " " + $0 } ?? "")))

@@ -27,6 +27,7 @@ nonisolated enum KlarCLICommands {
         case storage = "Cookies, storage and sign-ins"
         case pictures = "Pictures"
         case automation = "Scripts, flows, userscripts and DevTools"
+        case events = "Events and hooks"
         case more = "More"
     }
 
@@ -93,6 +94,28 @@ nonisolated enum KlarCLICommands {
                                          remedy: "Usage: \(CommandLineProtocol.commandName) \(usage)")
         }
         return values
+    }
+
+    /// A program's absolute path, as the shell would find it: a path
+    /// (relative to here), else the first executable of that name on PATH
+    private static func executablePath(_ program: String) throws -> String {
+        let manager = FileManager.default
+        if program.contains("/") {
+            let path = KlarCLI.absolutePath(program)
+            guard manager.isExecutableFile(atPath: path) else {
+                throw CommandLineError.usage("\(path) isn't a program that can run.", remedy: "chmod +x it (a script needs a #! line).")
+            }
+            return path
+        }
+        let folders = (ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin:/usr/sbin:/sbin").split(separator: ":")
+        for folder in folders {
+            let path = URL(fileURLWithPath: String(folder)).appendingPathComponent(program).path
+            var isFolder: ObjCBool = false
+            if manager.fileExists(atPath: path, isDirectory: &isFolder), !isFolder.boolValue, manager.isExecutableFile(atPath: path) {
+                return path
+            }
+        }
+        throw CommandLineError.usage("There's no program “\(program)” on your PATH.", remedy: "Give its path (./script.sh, /usr/local/bin/tool).")
     }
 
     private static func element(_ parser: inout ArgumentParser, _ params: inout [String: Any]) throws {
@@ -852,6 +875,96 @@ nonisolated enum KlarCLICommands {
                 return Request(method: method, params: params)
             default:
                 throw CommandLineError.usage("userscript takes list, add, show, remove, enable or disable.")
+            }
+        },
+
+        // Events and hooks
+        Command(names: ["events"], usage: "events [<type>] [--type T,…] [--match M]… [--limit N] [--follow]",
+                summary: "What happens in Klar, as JSON lines: tabs opened, closed, navigated, loaded; downloads, dialogs, control", group: .events,
+                details: """
+                events --follow                     print events as they happen, until interrupted, --timeout or Command Line turning off
+                events tab.loaded --match github.com  only pages loading on GitHub (a bare --match is part of the url, or a glob)
+                --type tab.*,download.finished      several types; tab or tab.* takes all of a kind
+                --match tab=t3 --match url=*/login*  field=pattern, every one must hold
+                --limit N                           without --follow, the newest N (50 unless given); with it, N from before too
+                Each line is one event: {"id","type","time", and its fields}. Text from pages (urls, titles) is marked as
+                untrusted when the output isn't a terminal: --no-content-boundaries for a program reading the lines (jq).
+                Events (never a private tab's):
+                \(CommandLineEventFilter.types.map { "  " + $0.name.padding(toLength: 18, withPad: " ", startingAt: 0) + $0.summary }.joined(separator: "\n"))
+                """, brief: "events [--type T] [--match M] [--follow]") { parser, _ in
+            let follows = parser.flag("-f", "--follow")
+            var types = parser.options("--type")
+            let matches = parser.options("--match", "-m")
+            var params: [String: Any] = [:]
+            if let limit = try parser.int("--limit", "-n") {
+                params["limit"] = limit
+            } else if follows {
+                // From now on
+                params["limit"] = 0
+            }
+            types += try positionals(&parser, 0...1, "events [<type>] [--type T] [--match M] [--follow]")
+            if !types.isEmpty { params["type"] = types }
+            if !matches.isEmpty { params["match"] = matches }
+            return Request(method: "events.list", params: params, follows: follows)
+        },
+        Command(names: ["on"], usage: "on <event> [--match M]… -- <program> [<arg>…]",
+                summary: "Run a program for each matching event, the event as a line of JSON on its standard input", group: .events,
+                details: """
+                on download.finished -- /usr/bin/say "Download finished"
+                on tab.loaded --match github.com -- ./notify.sh
+                on 'tab.*' -- logger -t klar           every tab event, into the system log
+                Klar asks the person before adding it. Hooks are kept across launches and run only while Settings ›
+                General › Command Line is on, in the folder `on` ran in, with this shell's PATH, and KLAR_EVENT,
+                KLAR_EVENT_ID, KLAR_HOOK and KLAR_SESSION (hook-<id>: `klar` commands it runs have a session of their
+                own). One run at a time per hook, 60 s at most; what it writes goes to its log (`klar hooks log <id>`).
+                The event's urls and titles come from pages: don't run what they say.
+                Events: \(CommandLineEventFilter.types.map(\.name).joined(separator: ", "))
+                """, brief: "on <event> -- <program>") { parser, _ in
+            let matches = parser.options("--match", "-m")
+            let command = parser.takeTail()
+            let values = try positionals(&parser, 1...1, "on <event> [--match M] -- <program> [<arg>…]")
+            guard let program = command.first, !program.isEmpty else {
+                throw CommandLineError.usage("Name the program after --: on \(values[0]) -- <program> [<arg>…]")
+            }
+            let unknown = CommandLineEventFilter.unknownTypes(in: values)
+            guard unknown.isEmpty else {
+                throw CommandLineError.usage("No events are “\(unknown.joined(separator: "”, “"))”.",
+                                             remedy: "Events: " + CommandLineEventFilter.types.map(\.name).joined(separator: ", "))
+            }
+            var params: [String: Any] = [
+                "event": values[0],
+                "program": try executablePath(program),
+                "arguments": Array(command.dropFirst()),
+                "directory": FileManager.default.currentDirectoryPath,
+            ]
+            if !matches.isEmpty { params["match"] = matches }
+            if let path = ProcessInfo.processInfo.environment["PATH"], !path.isEmpty { params["path"] = path }
+            return Request(method: "hooks.add", params: params)
+        },
+        Command(names: ["hooks", "hook"], usage: "hooks [list | remove <id>…|all | log <id> [--lines N]]",
+                summary: "List and remove the programs Klar runs for its events, and read what they wrote", group: .events,
+                details: """
+                hooks                  each with its events, program, runs and how its last run ended
+                hooks remove h2        remove one (all: every one), its log too
+                hooks log h1           the newest lines it wrote, each run headed by its event
+                """, brief: "hooks [list|remove|log]") { parser, _ in
+            let lines = try parser.int("--lines", "-n")
+            var values = try positionals(&parser, 0...16, "hooks [list | remove <id>…|all | log <id>]")
+            let action = values.isEmpty ? "list" : values.removeFirst()
+            switch action {
+            case "list", "ls":
+                guard values.isEmpty else { throw CommandLineError.usage("hooks list takes no arguments.") }
+                return Request(method: "hooks.list")
+            case "remove", "rm", "delete":
+                guard !values.isEmpty else { throw CommandLineError.usage("Name the hooks: hooks remove <id>… (or all)") }
+                return Request(method: "hooks.remove", params: ["hooks": values])
+            case "log", "logs":
+                guard values.count == 1 else { throw CommandLineError.usage("Name one hook: hooks log <id>") }
+                var params: [String: Any] = ["hook": values[0]]
+                if let lines { params["lines"] = lines }
+                return Request(method: "hooks.log", params: params)
+            default:
+                throw CommandLineError.usage("hooks takes list, remove or log.")
             }
         },
 

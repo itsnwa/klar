@@ -648,6 +648,9 @@ final class OpenTabStore {
         guard let index = index(of: id) else { return }
         tabs.remove(at: index)
         closedTabs[id] = Date()
+        // Saved, not closed: its pages that close in other windows aren't
+        // the command's `tab.closed`
+        CommandLineEvents.shared.openTabWasSaved(id)
         applying {
             for window in windows {
                 for page in window.tabs where page.openTabID == id && page !== kept {

@@ -11,6 +11,11 @@
         "symbol": "curlybraces",
         "title": "Userscripts",
         "detail": "Add userscripts with klar userscript add to change how sites look and work, and switch them on or off in Settings › General; they run in the pages they name, never in private tabs."
+      },
+      {
+        "symbol": "bolt.horizontal",
+        "title": "Events and hooks",
+        "detail": "Follow what happens in Klar with klar events, as tabs open, load and close and downloads finish, and run a program of your own each time with klar on, once you allow it; private tabs are never reported."
       }
     ],
     "improvements": [

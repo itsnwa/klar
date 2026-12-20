@@ -261,6 +261,7 @@ class SidebarTabManager {
         if let browserTabId = manager.sidebarToBrowserTabMapping[id],
            let tabManager = manager.tabManager,
            let browserTab = tabManager.tabs.first(where: { $0.id == browserTabId }) {
+            CommandLineEvents.shared.tabClosed(browserTab, saved: true)
 
             // Determine the correct title to show when unloading based on tab's state
             if tab.customTitle == nil {
@@ -434,6 +435,7 @@ class SidebarTabManager {
         // Add to TabManager and switch immediately for fast UI response
         tabManager.tabs.append(browserTab)
         tabManager.activeTabId = browserTab.id
+        CommandLineEvents.shared.tabOpened(browserTab, saved: true)
         
         // Update sidebar selection immediately
         manager.selectedItem = id

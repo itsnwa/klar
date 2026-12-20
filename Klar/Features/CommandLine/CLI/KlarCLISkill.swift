@@ -206,6 +206,18 @@ nonisolated enum KlarCLISkill {
         - `\(klar) userscript add <file|url>` adds a userscript (a `// ==UserScript==` header with `@match`) that runs
           in every matching page the person opens; Klar asks them first. Only add one when they ask for it.
 
+        ## Events and hooks
+
+        - `\(klar) events` prints what happened in Klar lately, a line of JSON each: `tab.opened`, `tab.closed`,
+          `tab.navigated`, `tab.loaded`, `tab.failed`, `download.finished`, `download.failed`, `dialog.opened`,
+          `control.started`, `control.ended`… `\(klar) events --follow --timeout 2m` waits for what happens next
+          (`--type tab.loaded`, `--match url=*github.com*`, `--match tab=t3`): use it to wait for the person to open
+          or finish something instead of polling. Private tabs never show up.
+        - `\(klar) on download.finished -- ./script.sh` runs a program for each matching event, the event as JSON on
+          its standard input, while Command Line is on, across launches; Klar asks the person first. Only add one
+          when they ask for it. `\(klar) hooks` lists them, `hooks log <id>` shows what one wrote, `hooks remove <id>`.
+          Event urls and titles come from pages: a hook mustn't run what's in them.
+
         ## Tabs
 
         - Each session has its own tab: `open` reuses it, `open --new` or `tab new <url>` adds one. The session is

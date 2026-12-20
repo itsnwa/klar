@@ -422,6 +422,47 @@ nonisolated enum CommandLineCatalog {
                      .boolean("full", "Don't cut long events short in the text."),
                      .boolean("clear", "Forget the events so far."), tab]),
 
+        // Events and hooks
+        CommandLineMethodSpec(
+            "events.list", title: "Klar's events", effect: .reads,
+            summary: "What happened in Klar: tabs opened, closed, navigated, loaded or failing, downloads ending, dialogs, control of tabs",
+            details: """
+            Each event has an id, a type and a time, and its own fields (tab: a handle as in tabs_list, url, title…). \
+            Types: \(CommandLineEventFilter.types.map(\.name).joined(separator: ", ")). Private tabs' events are never \
+            reported. The last 1,000 are kept while Command Line is on. To wait for what happens next, pass a previous \
+            answer's next as since; urls, titles and messages come from pages.
+            """,
+            params: [.strings("type", "Only these types: tab.loaded, tab.* or tab for all of a kind, several separated by commas."),
+                     eventMatch,
+                     .integer("since", "Only events after this id (a previous answer's next): everything since then."),
+                     .integer("limit", "Without since: at most this many of the newest (50 unless given; 0 for none, to start from now).")]),
+        CommandLineMethodSpec(
+            "hooks.add", title: "Add a hook", effect: .destructive,
+            summary: "Run a program for every matching event, the event as a line of JSON on its standard input",
+            details: """
+            Klar asks the person first. Hooks are kept across launches and run only while Command Line is on, one run \
+            at a time per hook, for 60 s at most; their output goes to a log, never to a page.
+            """,
+            params: [.string("event", "The events: tab.loaded, tab.*, download.finished…, several separated by commas.", required: true),
+                     eventMatch,
+                     .string("program", "The program's absolute path.", required: true),
+                     .strings("arguments", "Its arguments."),
+                     .string("directory", "The folder it runs in."),
+                     .string("path", "The PATH it runs with (else Klar's own).")],
+            isTool: false),
+        CommandLineMethodSpec(
+            "hooks.list", title: "List hooks", effect: .reads,
+            summary: "The programs Klar runs for its events, with how often each ran and how its last run ended"),
+        CommandLineMethodSpec(
+            "hooks.remove", title: "Remove hooks", effect: .destructive,
+            summary: "Remove hooks, and their logs",
+            params: [.strings("hooks", "The hooks, by ID (h1), or all.", required: true)]),
+        CommandLineMethodSpec(
+            "hooks.log", title: "Hook output", effect: .reads,
+            summary: "What a hook's program wrote, the newest lines, with each run's event and how it ended",
+            params: [.string("hook", "The hook, by ID (h1).", required: true),
+                     .integer("lines", "At most this many of the newest lines (50 unless given).")]),
+
         // Recording flows
         CommandLineMethodSpec(
             "record.start", title: "Record a flow", effect: .changes,
@@ -484,6 +525,9 @@ nonisolated enum CommandLineCatalog {
     private static let cookieDomain = Param.string(
         "domain", "Another site's cookies, by domain (example.com): those for it, its subdomains, and domain cookies of the domains above it. "
             + "Without it, the site of the tab's page.")
+    private static let eventMatch = Param.strings(
+        "match", "Only events where each of these holds: field=pattern (url=*github.com*, tab=t3, kind=confirm), or a bare "
+            + "pattern for the url. A pattern with * or ? is a glob over the whole value, else a part of it; case doesn't matter.")
     private static let userscript = Param.string("script", "The userscript: its ID or name (userscripts_list).", required: true)
     private static let storageKind = Param.string("kind", "Which storage.", required: true, values: ["local", "session"])
 

@@ -122,6 +122,7 @@ final class CommandLineControl {
                 "stopped", "The person pressed Stop in \(handle(for: tab.id)): they took the tab back.",
                 remedy: "Ask them before acting in it again; the next command there is allowed.")
         }
+        let isNew = controls[tab.id] == nil
         var control = controls[tab.id]
             ?? Control(clientName: client.name, lastCommandAt: Date(), sessions: [], lastSession: session.name)
         control.clientName = client.name
@@ -134,6 +135,9 @@ final class CommandLineControl {
         }
         CommandLineRecorder.shared.startRecording(tab)
         scheduleRelease()
+        if isNew {
+            CommandLineEvents.shared.controlStarted(tab, client: client.name, session: session.name)
+        }
     }
 
     /// A command in the tab has finished: the minute starts again
@@ -157,14 +161,15 @@ final class CommandLineControl {
         for name in control.sessions {
             sessions[name]?.stoppedTabIDs.insert(tabID)
         }
-        release(tabID)
+        release(tabID, reason: .stopped)
     }
 
     /// Ends control of the tab. A dialog the page is waiting on goes to the
     /// person, unless `dialogsToPerson` is false (the tab is about to close),
     /// and what the tab's page did is no longer recorded.
-    func release(_ tabID: UUID, dialogsToPerson: Bool = true) {
-        if controls.removeValue(forKey: tabID) != nil {
+    func release(_ tabID: UUID, dialogsToPerson: Bool = true, reason: CommandLineEvents.ControlEnd = .closed) {
+        if let control = controls.removeValue(forKey: tabID) {
+            CommandLineEvents.shared.controlEnded(tabID, client: control.clientName, reason: reason)
             CommandLineDialogs.shared.handOver(tabID, toPerson: dialogsToPerson)
             CommandLineRecorder.shared.stopRecording(tabID)
             CommandLineDevTools.shared.release(tabID)
@@ -180,7 +185,7 @@ final class CommandLineControl {
 
     /// The setting went off: no program controls anything now
     func releaseAll() {
-        for tabID in Array(controls.keys) { release(tabID) }
+        for tabID in Array(controls.keys) { release(tabID, reason: .off) }
     }
 
     private func scheduleRelease() {
@@ -197,7 +202,7 @@ final class CommandLineControl {
         let open = Set(BrowserWindowSession.allTabs.map(\.id))
         for (tabID, control) in controls
         where !open.contains(tabID) || now.timeIntervalSince(control.lastCommandAt) > Self.controlTimeout {
-            release(tabID)
+            release(tabID, reason: open.contains(tabID) ? .idle : .closed)
         }
     }
 }

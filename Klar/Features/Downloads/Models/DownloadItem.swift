@@ -27,7 +27,10 @@ class DownloadItem: ObservableObject, Identifiable {
     @Published var progress: Double = 0.0
     @Published var state: DownloadState = .downloading {
         didSet {
-            if endedAt == nil, [.completed, .failed, .cancelled].contains(state) { endedAt = Date() }
+            if endedAt == nil, [.completed, .failed, .cancelled].contains(state) {
+                endedAt = Date()
+                CommandLineEvents.shared.downloadEnded(self)
+            }
         }
     }
     private(set) var endedAt: Date?

@@ -303,6 +303,7 @@ class TabManager: ObservableObject {
            let group = sidebarManager?.groupForLink(openedFrom: parentTabId) {
             sidebarManager?.addLinkTab(newTab, to: group)
         }
+        CommandLineEvents.shared.tabOpened(newTab)
         if activate {
             activeTabId = newTab.id
         }
@@ -601,6 +602,7 @@ class TabManager: ObservableObject {
         }
 
         // A regular tab closes in every window
+        CommandLineEvents.shared.tabClosed(tab)
         OpenTabStore.shared.pageWillClose(tab)
 
         // Use main queue to ensure thread safety for UI updates
@@ -875,6 +877,7 @@ class TabManager: ObservableObject {
                 OpenTabStore.shared.setGroup(group, forPages: [tab])
             }
             updateFavicon(for: tab, url: tab.url)
+            CommandLineEvents.shared.tabOpened(tab)
             reopened.append(tab)
         }
         if let selectedIndex, reopened.indices.contains(selectedIndex) {

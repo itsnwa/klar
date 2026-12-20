@@ -1325,6 +1325,7 @@ class TabWebViewCoordinator: NSObject, ObservableObject, WKNavigationDelegate, W
         lastHistoryItem = webView.backForwardList.currentItem
         tab.didNavigate()
         DevToolsProtocol.shared.documentDidCommit(in: tab)
+        CommandLineEvents.shared.tabNavigated(tab, url: webView.url?.absoluteString ?? tab.url)
     }
 
     /// A content rule list acted on one of the page's loads: WebKit's private
@@ -1428,6 +1429,9 @@ class TabWebViewCoordinator: NSObject, ObservableObject, WKNavigationDelegate, W
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         // Check cleanup state before proceeding
         guard !isCleanedUp else { return }
+        if !isShowingErrorPage {
+            CommandLineEvents.shared.tabLoaded(tab, url: webView.url?.absoluteString ?? tab.url, title: webView.title)
+        }
         
         DispatchQueue.main.async { [weak self] in
             guard let self = self else { return }
@@ -1610,6 +1614,7 @@ class TabWebViewCoordinator: NSObject, ObservableObject, WKNavigationDelegate, W
         }
 
         logError(.webView, "❌ Navigation failed for tab \(tab.id.uuidString.prefix(8)) URL: \(failedURL) with error: \(error.localizedDescription)", isPrivate: tab.isPrivate)
+        CommandLineEvents.shared.tabFailed(tab, url: failedURL, error: error)
         
         // Extra logging for file URLs
         if let url = webView.url, url.isFileURL {
@@ -1682,6 +1687,7 @@ class TabWebViewCoordinator: NSObject, ObservableObject, WKNavigationDelegate, W
         }
 
         logError(.webView, "❌ Failed to load URL for tab \(tab.id.uuidString.prefix(8)): \(failedURL) with error: \(error.localizedDescription)", isPrivate: tab.isPrivate)
+        CommandLineEvents.shared.tabFailed(tab, url: failedURL, error: error)
         
         // Extra logging for file URLs
         if let url = webView.url, url.isFileURL {

@@ -8,8 +8,9 @@ import AppKit
 /// `CommandLineMethods+Klar`, a page's in `CommandLineMethods+Page`, and
 /// what happens around a page (dialogs, files, downloads, console, network)
 /// in `CommandLineMethods+Activity`, what sites keep (cookies, storage,
-/// saved sign-ins) in `CommandLineMethods+Storage`, and the DevTools
-/// protocol in `CommandLineMethods+DevTools`.
+/// saved sign-ins) in `CommandLineMethods+Storage`, the DevTools
+/// protocol in `CommandLineMethods+DevTools`, and events and hooks in
+/// `CommandLineMethods+Events`.
 @MainActor
 final class CommandLineMethods {
     static let shared = CommandLineMethods()
@@ -103,6 +104,7 @@ final class CommandLineMethods {
         registerDevToolsMethods()
         registerFlowMethods()
         registerUserscriptMethods()
+        registerEventMethods()
         register("methods") { [unowned self] request in
             self.listMethods(request)
         }
@@ -158,7 +160,10 @@ final class CommandLineMethods {
     func handle(_ message: [String: Any], client: CommandLineClient) async -> [String: Any] {
         var answer: [String: Any] = [:]
         if let id = message["id"] { answer["id"] = id }
-        guard TOMLSettingsManager.shared.commandLine else {
+        // As the setting turns off, the socket stays a moment for
+        // `events --follow` to get that last event
+        let isFollowingEvents = message["method"] as? String == "events.list" && CommandLineServer.shared.isListening
+        guard TOMLSettingsManager.shared.commandLine || isFollowingEvents else {
             answer["error"] = CommandLineError(
                 "disabled", "Klar doesn't take commands from programs right now.",
                 remedy: "Turn on Settings › General › Command Line in Klar.").json

@@ -40,17 +40,38 @@ final class CommandLineServer {
             if listener != nil {
                 logInfo(.commandLine, "listening")
             }
-        } else if !isOn, let listener {
-            listener.stop()
-            self.listener = nil
+        } else if !isOn, listener != nil, stopWorkItem == nil {
             CommandLineControl.shared.releaseAll()
-            logInfo(.commandLine, "stopped")
+            CommandLineEvents.shared.commandLineTurnedOff()
+            // A moment more, answering only `events.list`, so a program
+            // following the events gets that last one
+            let item = DispatchWorkItem { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    self.stopWorkItem = nil
+                    guard !TOMLSettingsManager.shared.commandLine, let listener = self.listener else { return }
+                    listener.stop()
+                    self.listener = nil
+                    logInfo(.commandLine, "stopped")
+                }
+            }
+            stopWorkItem = item
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: item)
+        } else if isOn, let item = stopWorkItem {
+            // On again before it stopped: it goes on listening
+            item.cancel()
+            stopWorkItem = nil
         }
     }
+
+    /// Stops the listener a moment after the setting went off
+    private var stopWorkItem: DispatchWorkItem?
 
     /// Klar is quitting: the socket goes, so the command knows to open it
     /// again rather than wait on a socket nobody answers.
     func stopForTermination() {
+        stopWorkItem?.cancel()
+        stopWorkItem = nil
         listener?.stop()
         listener = nil
     }

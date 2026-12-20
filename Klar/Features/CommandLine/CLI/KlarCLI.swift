@@ -110,6 +110,11 @@ nonisolated enum KlarCLI {
             }
             isFirst = false
             if let next = data?["next"] as? Int { params["since"] = next }
+            // Klar stops listening after this one: following ends with it
+            if let entries = data?["entries"] as? [[String: Any]],
+               entries.contains(where: { $0["type"] as? String == "commandLine.off" }) {
+                return 0
+            }
             if let deadline, Date() >= deadline { return 0 }
             usleep(500_000)
         }
@@ -467,6 +472,12 @@ nonisolated struct ArgumentParser {
         } else {
             items = arguments
         }
+    }
+
+    /// What follows `--`, taken out (`klar on … -- <program>`)
+    mutating func takeTail() -> [String] {
+        defer { tail = [] }
+        return tail
     }
 
     /// What's left, `--` and what follows it included
