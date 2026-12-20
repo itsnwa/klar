@@ -189,7 +189,14 @@ extension CommandLineMethods {
         let tab = try pageTab(request, reading: reading)
         try CommandLineControl.shared.takeControl(of: tab, client: request.client, session: request.session)
         defer { CommandLineControl.shared.commandFinished(in: tab.id) }
-        return try await body(tab)
+        do {
+            return try await body(tab)
+        } catch var error as CommandLineError {
+            // Failing in a page, it may quote it: what covers an element, the
+            // elements a selector matches, a menu's options, a script's error
+            error.untrusted = true
+            throw error
+        }
     }
 
     /// The tab's web view, in its window unless `inWindow` is false: a

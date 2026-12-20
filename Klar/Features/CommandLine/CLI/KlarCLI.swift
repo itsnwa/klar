@@ -151,7 +151,7 @@ nonisolated enum KlarCLI {
     /// writes the file a screenshot or PDF answers with
     static func output(_ response: [String: Any], request: KlarCLICommands.Request, options: GlobalOptions) -> Int32 {
         if let error = CommandLineError(json: response["error"]) {
-            printError(error, json: options.json)
+            printError(error, json: options.json, boundaries: options.boundaries)
             return error.code == "usage" ? Exit.usage : Exit.failed
         }
         let result = response["result"] as? [String: Any] ?? [:]
@@ -200,8 +200,7 @@ nonisolated enum KlarCLI {
                                + " Narrow it (-s <selector>, --limit), or --full-output / --max-output N for more.]")
         }
         if untrusted, options.boundaries, !shown.isEmpty {
-            let nonce = (0..<8).map { _ in String(format: "%02x", UInt8.random(in: 0...255)) }.joined()
-            shown = "<<<UNTRUSTED_PAGE_CONTENT nonce=\(nonce)>>>\n\(shown)\n<<<END_UNTRUSTED_PAGE_CONTENT nonce=\(nonce)>>>"
+            shown = markedUntrusted(shown)
         }
         if !shown.isEmpty { print(shown) }
         return 0
@@ -241,7 +240,16 @@ nonisolated enum KlarCLI {
         return URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent(expanded).standardized.path
     }
 
-    static func printError(_ error: CommandLineError, json: Bool) {
+    /// Text from a page between boundaries with a nonce it can't guess, so
+    /// an agent reading it can tell the page's words from its instructions
+    static func markedUntrusted(_ text: String) -> String {
+        let nonce = (0..<8).map { _ in String(format: "%02x", UInt8.random(in: 0...255)) }.joined()
+        return "<<<UNTRUSTED_PAGE_CONTENT nonce=\(nonce)>>>\n\(text)\n<<<END_UNTRUSTED_PAGE_CONTENT nonce=\(nonce)>>>"
+    }
+
+    /// `boundaries`: a message that may quote a page is marked as its text
+    /// is (`--json` says so with `untrusted` instead)
+    static func printError(_ error: CommandLineError, json: Bool, boundaries: Bool = isatty(STDERR_FILENO) == 0) {
         if json {
             let envelope: [String: Any] = ["success": false, "error": error.json]
             if let data = try? JSONSerialization.data(withJSONObject: envelope, options: [.withoutEscapingSlashes, .sortedKeys]) {
@@ -249,7 +257,8 @@ nonisolated enum KlarCLI {
             }
             return
         }
-        printStandardError("✗ \(error.message)" + (error.remedy.map { "\n  \($0)" } ?? ""))
+        let message = error.untrusted && boundaries ? markedUntrusted(error.message) : error.message
+        printStandardError("✗ \(message)" + (error.remedy.map { "\n  \($0)" } ?? ""))
     }
 
     static func printStandardError(_ text: String) {

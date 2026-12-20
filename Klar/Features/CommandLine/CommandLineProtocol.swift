@@ -78,6 +78,9 @@ nonisolated struct CommandLineError: Error, Sendable {
     let code: String
     let message: String
     var remedy: String?
+    /// The message may quote a page (an element's name, a script's
+    /// exception), so the command marks it as it marks a page's text
+    var untrusted = false
 
     init(_ code: String, _ message: String, remedy: String? = nil) {
         self.code = code
@@ -88,12 +91,14 @@ nonisolated struct CommandLineError: Error, Sendable {
     var json: [String: Any] {
         var error: [String: Any] = ["code": code, "message": message]
         if let remedy { error["remedy"] = remedy }
+        if untrusted { error["untrusted"] = true }
         return error
     }
 
     init?(json: Any?) {
         guard let error = json as? [String: Any], let message = error["message"] as? String else { return nil }
         self.init(error["code"] as? String ?? "error", message, remedy: error["remedy"] as? String)
+        untrusted = error["untrusted"] as? Bool ?? false
     }
 
     static func usage(_ message: String, remedy: String? = nil) -> CommandLineError {

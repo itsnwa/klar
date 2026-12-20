@@ -504,7 +504,7 @@ nonisolated enum KlarCLICommands {
                 guard words.first != "batch" else { throw CommandLineError.usage("A batch can't run another batch.") }
                 result = try KlarCLI.runCommand(words, options: &lineOptions, connection: connection)
             } catch let error as CommandLineError {
-                KlarCLI.printError(error, json: options.json)
+                KlarCLI.printError(error, json: options.json, boundaries: lineOptions.boundaries)
                 result = error.code == "usage" ? KlarCLI.Exit.usage : KlarCLI.Exit.failed
             }
             if result != 0 {
