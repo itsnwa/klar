@@ -30,11 +30,11 @@ struct TabRow: View {
             Spacer()
           
             // Tab type indicator text with slot machine animation
-            if let breadcrumb = tab.breadcrumb {
+            if tab.breadcrumb != nil || tab.kind == .pinned {
                 let showsNewTabHint = isCommandKeyPressed && isSelected && tab.isSaved
                 ZStack(alignment: .trailing) {
-                    // Folder path
-                    Text(breadcrumb)
+                    // Folder path, or "Pinned" for a pinned site
+                    tagLabel
                         .font(.system(size: 10))
                         .foregroundColor(isSelected ? .white.opacity(0.8) : .primary.opacity(0.8))
                         .padding(.horizontal, 6)
@@ -83,7 +83,18 @@ struct TabRow: View {
     }
     
     // MARK: - Computed Properties
-    
+
+    /// What the tag beside the row says: a saved tab's folder path, or that
+    /// it's a pinned site
+    @ViewBuilder
+    private var tagLabel: some View {
+        if let breadcrumb = tab.breadcrumb {
+            Text(breadcrumb)
+        } else {
+            Text("Pinned")
+        }
+    }
+
     @ViewBuilder
     private var actionButton: some View {
         if let sidebarManager = tabManager.sidebarManager {

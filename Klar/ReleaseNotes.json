@@ -1,5 +1,11 @@
 [
   {
+    "version": "unreleased",
+    "improvements": [
+      "Pinned sites show a Pinned tag in the command palette, as saved tabs show their group."
+    ]
+  },
+  {
     "version": "1.5.5",
     "silent": true,
     "improvements": [
