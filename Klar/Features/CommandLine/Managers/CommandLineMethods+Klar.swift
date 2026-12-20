@@ -5,33 +5,33 @@ import AppKit
 /// list and can't be named.
 extension CommandLineMethods {
     func registerKlarMethods() {
-        register("klar.status", "Klar's version, windows and the command's session", changes: false) { request in
+        register("klar.status") { request in
             self.status(request)
         }
-        register("windows.list", "The browser windows, the one in front first", changes: false) { _ in
+        register("windows.list") { _ in
             self.listWindows()
         }
-        register("spaces.list", "The spaces, and which one the window in front shows", changes: false) { _ in
+        register("spaces.list") { _ in
             self.listSpaces()
         }
-        register("spaces.switch", "Show a space in the window in front (by name or number)", changes: true) { request in
+        register("spaces.switch") { request in
             let space = try self.space(named: try request.require("space", "a space's name or number"))
             self.frontSession.spaceSelection.switchTo(space.id)
             return Answer(["id": space.id.uuidString, "name": space.name], text: "✓ Showing \(space.name)")
         }
-        register("tabs.list", "A window's tabs: pinned sites, then each space's saved and open tabs", changes: false) { request in
+        register("tabs.list") { request in
             try self.listTabs(request)
         }
-        register("tabs.open", "Open addresses (or searches) in new tabs, in the background unless shown", changes: true) { request in
+        register("tabs.open") { request in
             try await self.open(request)
         }
-        register("tabs.show", "Select a tab and bring its window to the front", changes: true) { request in
+        register("tabs.show") { request in
             try self.show(request)
         }
-        register("tabs.close", "Close tabs (the session's current tab without any named)", changes: true) { request in
+        register("tabs.close") { request in
             try self.close(request)
         }
-        register("session.use", "Make a tab the session's current tab, which page commands act on", changes: true) { request in
+        register("session.use") { request in
             let name = try request.require("tab", "a tab (a handle from `klar tabs`, or active)")
             let tab = try self.browserTab(named: name)
             try self.checkReachable(tab)
@@ -40,10 +40,10 @@ extension CommandLineMethods {
             return Answer(self.tabData(tab), text: "✓ Using \(self.line(for: tab).trimmingCharacters(in: .whitespaces))\(borrowed)",
                           untrusted: true)
         }
-        register("session.info", "The session's current tab and the tabs it opened", changes: false) { request in
+        register("session.info") { request in
             self.sessionInfo(request)
         }
-        register("history.search", "Pages visited recently, newest first, optionally matching words", changes: false) { request in
+        register("history.search") { request in
             await self.searchHistory(request)
         }
     }
@@ -267,7 +267,7 @@ extension CommandLineMethods {
         // `reuse`: the session's own tab (one it opened) loads the address,
         // rather than a tab more for every page an agent goes to
         var loadsHere = request.bool("here")
-        if !loadsHere, request.bool("reuse"), addresses.count == 1, !show, request.string("tab") == nil,
+        if !loadsHere, request.params["reuse"] == nil || request.bool("reuse"), addresses.count == 1, !show, request.string("tab") == nil,
            request.string("window") == nil, request.string("space") == nil,
            let current = request.session.currentTabID, request.session.openedTabIDs.contains(current),
            BrowserWindowSession.allTabs.contains(where: { $0.id == current }) {

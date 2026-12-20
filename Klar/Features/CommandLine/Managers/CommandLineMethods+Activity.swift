@@ -8,43 +8,43 @@ import WebKit
 extension CommandLineMethods {
     func registerActivityMethods() {
         // Dialogs
-        register("dialog.info", "The dialog the page is showing, if any, and the session's dialog policy", changes: false) { request in
+        register("dialog.info") { request in
             try await self.onPage(request, reading: true, allowsDialog: true) { tab in self.dialogInfo(request, tab) }
         }
-        register("dialog.accept", "Answer the page's dialog with OK (a prompt with text), or leave the page it asks about", changes: true) { request in
+        register("dialog.accept") { request in
             try await self.onPage(request, allowsDialog: true) { tab in
                 try await self.answerDialog(request, tab, .accept(request.string("text")))
             }
         }
-        register("dialog.dismiss", "Answer the page's dialog with Cancel, stay on the page, or cancel a file chooser", changes: true) { request in
+        register("dialog.dismiss") { request in
             try await self.onPage(request, allowsDialog: true) { tab in try await self.answerDialog(request, tab, .dismiss) }
         }
-        register("dialog.policy", "How the session answers pages' dialogs: hold (for dialog.accept/dismiss), accept or dismiss", changes: true) { request in
+        register("dialog.policy") { request in
             try self.dialogPolicy(request)
         }
 
         // Files
-        register("page.upload", "Choose files for a file field (or the button that asks for them), or for the file chooser open", changes: true) { request in
+        register("page.upload") { request in
             try await self.onPage(request) { tab in try await self.upload(request, tab) }
         }
-        register("downloads.list", "Klar's downloads, newest first", changes: false) { request in
+        register("downloads.list") { request in
             self.downloads(request)
         }
-        register("page.download", "Download what an element's click or an address gives, waiting for it to finish", changes: true) { request in
+        register("page.download") { request in
             try await self.onPage(request) { tab in try await self.download(request, tab) }
         }
 
         // Console and network
-        register("page.console", "The page's console messages and errors since a program began controlling the tab", changes: false) { request in
+        register("page.console") { request in
             try await self.onPage(request, reading: true, allowsDialog: true) { tab in self.console(request, tab, errorsOnly: false) }
         }
-        register("page.errors", "The page's uncaught errors and unhandled rejections since a program began controlling the tab", changes: false) { request in
+        register("page.errors") { request in
             try await self.onPage(request, reading: true, allowsDialog: true) { tab in self.console(request, tab, errorsOnly: true) }
         }
-        register("page.network", "The requests the page made since a program began controlling the tab", changes: false) { request in
+        register("page.network") { request in
             try await self.onPage(request, reading: true, allowsDialog: true) { tab in self.network(request, tab) }
         }
-        register("page.networkWait", "Wait for a request matching a pattern to finish (since the session's previous command in the tab)", changes: false) { request in
+        register("page.networkWait") { request in
             try await self.onPage(request, reading: true, allowsDialog: true) { tab in try await self.waitForRequest(request, tab) }
         }
     }

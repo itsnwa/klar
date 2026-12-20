@@ -8,9 +8,11 @@
 
 /* Begin PBXBuildFile section */
 		51D48C29D6AED6C8C31655F1 /* CommandLineProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8FC5D7E6815970355CAA86B5 /* CommandLineProtocol.swift */; };
+		FF0929031B09455CCE6A9571 /* CommandLineCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = BDA27B4FE691AFC51F50FB14 /* CommandLineCatalog.swift */; };
 		E5D84A00F826A0E56699AC9D /* KlarCLI.swift in Sources */ = {isa = PBXBuildFile; fileRef = C84D758321F76EB1ED99EDA3 /* KlarCLI.swift */; };
 		EAF8B2E194528153AF87EE59 /* KlarCLICommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = B842D0E77F7D621CACDBB2A5 /* KlarCLICommands.swift */; };
 		F3549D0174D3ABC81F8C48A6 /* KlarCLISkill.swift in Sources */ = {isa = PBXBuildFile; fileRef = 69C30C94206F990AF86847D7 /* KlarCLISkill.swift */; };
+		0E4D7B04DB9883DD1351FFD9 /* KlarMCP.swift in Sources */ = {isa = PBXBuildFile; fileRef = 563BA9CE33FA5768E31235A7 /* KlarMCP.swift */; };
 		2D28826DB7063A75F96133DA /* CommandLineServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = ECA3666D317EC872A76F507B /* CommandLineServer.swift */; };
 		2F469686A890F59897D9BC56 /* CommandLineLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA8C6FCDEAD16CC2133748D8 /* CommandLineLink.swift */; };
 		4A4857F2BA9C076C6908FAF7 /* CommandLineControl.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F95EBD41F78D41199773665 /* CommandLineControl.swift */; };
@@ -279,9 +281,11 @@
 
 /* Begin PBXFileReference section */
 		8FC5D7E6815970355CAA86B5 /* CommandLineProtocol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommandLineProtocol.swift; sourceTree = "<group>"; };
+		BDA27B4FE691AFC51F50FB14 /* CommandLineCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommandLineCatalog.swift; sourceTree = "<group>"; };
 		C84D758321F76EB1ED99EDA3 /* KlarCLI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KlarCLI.swift; sourceTree = "<group>"; };
 		B842D0E77F7D621CACDBB2A5 /* KlarCLICommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KlarCLICommands.swift; sourceTree = "<group>"; };
 		69C30C94206F990AF86847D7 /* KlarCLISkill.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KlarCLISkill.swift; sourceTree = "<group>"; };
+		563BA9CE33FA5768E31235A7 /* KlarMCP.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KlarMCP.swift; sourceTree = "<group>"; };
 		ECA3666D317EC872A76F507B /* CommandLineServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommandLineServer.swift; sourceTree = "<group>"; };
 		AA8C6FCDEAD16CC2133748D8 /* CommandLineLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommandLineLink.swift; sourceTree = "<group>"; };
 		0F95EBD41F78D41199773665 /* CommandLineControl.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommandLineControl.swift; sourceTree = "<group>"; };
@@ -571,6 +575,7 @@
 				C84D758321F76EB1ED99EDA3 /* KlarCLI.swift */,
 				B842D0E77F7D621CACDBB2A5 /* KlarCLICommands.swift */,
 				69C30C94206F990AF86847D7 /* KlarCLISkill.swift */,
+				563BA9CE33FA5768E31235A7 /* KlarMCP.swift */,
 			);
 			path = CLI;
 			sourceTree = "<group>";
@@ -607,6 +612,7 @@
 				12C789AB8664D794009F39E6 /* Managers */,
 				DB23EBB0A35DD29B68F9CDC6 /* Views */,
 				8FC5D7E6815970355CAA86B5 /* CommandLineProtocol.swift */,
+				BDA27B4FE691AFC51F50FB14 /* CommandLineCatalog.swift */,
 			);
 			path = CommandLine;
 			sourceTree = "<group>";
@@ -1617,9 +1623,11 @@
 			buildActionMask = 2147483647;
 			files = (
 				51D48C29D6AED6C8C31655F1 /* CommandLineProtocol.swift in Sources */,
+				FF0929031B09455CCE6A9571 /* CommandLineCatalog.swift in Sources */,
 				E5D84A00F826A0E56699AC9D /* KlarCLI.swift in Sources */,
 				EAF8B2E194528153AF87EE59 /* KlarCLICommands.swift in Sources */,
 				F3549D0174D3ABC81F8C48A6 /* KlarCLISkill.swift in Sources */,
+				0E4D7B04DB9883DD1351FFD9 /* KlarMCP.swift in Sources */,
 				2D28826DB7063A75F96133DA /* CommandLineServer.swift in Sources */,
 				2F469686A890F59897D9BC56 /* CommandLineLink.swift in Sources */,
 				4A4857F2BA9C076C6908FAF7 /* CommandLineControl.swift in Sources */,

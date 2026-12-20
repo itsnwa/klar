@@ -145,7 +145,7 @@ nonisolated enum KlarCLICommands {
             values.removeFirst()
             switch first {
             case "new":
-                var params: [String: Any] = ["show": show, "urls": values.isEmpty ? ["about:blank"] : values]
+                var params: [String: Any] = ["show": show, "reuse": false, "urls": values.isEmpty ? ["about:blank"] : values]
                 if noWait { params["wait"] = false }
                 if let space { params["space"] = space }
                 return Request(method: "tabs.open", params: params)
@@ -564,7 +564,7 @@ nonisolated enum KlarCLICommands {
             if values.first == "wait" {
                 guard values.count == 2 else { throw CommandLineError.usage("Name the address to wait for: network wait <pattern>") }
                 params["pattern"] = values[1]
-                params.removeValue(forKey: "filter")
+                for key in ["filter", "clear", "limit"] { params.removeValue(forKey: key) }
                 return Request(method: "page.networkWait", params: params)
             }
             if let pattern = values.first {
@@ -599,8 +599,10 @@ nonisolated enum KlarCLICommands {
             _ = try positionals(&parser, 0...0, "status")
             return Request(method: "klar.status")
         },
-        Command(names: ["methods"], usage: "methods [<prefix>]", summary: "List the methods Klar answers, for `call`", group: .more) { parser, _ in
-            let values = try positionals(&parser, 0...1, "methods [<prefix>]")
+        Command(names: ["methods"], usage: "methods [<prefix>|<method>]",
+                summary: "List the methods Klar answers, for `call` (a method's name: what it takes)", group: .more,
+                brief: "methods [<method>]") { parser, _ in
+            let values = try positionals(&parser, 0...1, "methods [<prefix>|<method>]")
             return Request(method: "methods", params: values.first.map { ["name": $0] } ?? [:])
         },
     ]
@@ -614,12 +616,16 @@ nonisolated enum KlarCLICommands {
         "call": { arguments, options in try call(arguments, options: &options) },
         "notes": { arguments, options in try KlarCLINotes.run(arguments, options: &options) },
         "skills": { arguments, options in try KlarCLISkill.run(arguments, options: options) },
+        "mcp": { arguments, options in try KlarMCP.run(arguments, options: options) },
     ]
 
     private static let localHelp: [(usage: String, brief: String, summary: String)] = [
         ("batch [--bail] [<command>…]", "batch [<command>…]",
          "Run commands one after another, from the arguments or a line each on standard input"),
-        ("call <method> [<json>|-]", "call <method> [<json>]", "Call one of Klar's methods with parameters as JSON"),
+        ("call <method> [<json>|-]", "call <method> [<json>]",
+         "Call one of Klar's methods with parameters as JSON (`methods <method>` shows what it takes)"),
+        ("mcp [install|remove|status|config] [--agent claude-code|codex] [--project]", "mcp [install|status]",
+         "Serve Klar's methods as MCP tools on standard input and output, or add that server to an agent"),
         ("notes [add <text> | remove <n> | clear | --all] [--site S]", "notes [add|remove|clear]", "Notes you keep about a site, for next time"),
         ("skills [install|remove|status|show] [--agent claude-code|codex|general] [--project]", "skills [install|status]",
          "Teach a coding agent to use this command"),

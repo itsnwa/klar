@@ -84,11 +84,11 @@ final class CommandLineMethods {
     }
 
     struct Method {
-        let name: String
-        let summary: String
-        /// Whether it changes anything (else it only reads)
-        let changes: Bool
+        /// What it is and takes (`CommandLineCatalog`)
+        let spec: CommandLineMethodSpec
         let run: @MainActor (Request) async throws -> Answer
+
+        var name: String { spec.name }
     }
 
     private(set) var methods: [String: Method] = [:]
@@ -97,22 +97,53 @@ final class CommandLineMethods {
         registerKlarMethods()
         registerPageMethods()
         registerActivityMethods()
-        register("methods", "List the methods Klar answers", changes: false) { [unowned self] request in
-            let names = request.string("name").map { name in self.methods.keys.filter { $0.hasPrefix(name) } }
-                ?? Array(self.methods.keys)
-            let listed = names.sorted().compactMap { self.methods[$0] }
-            let width = listed.map(\.name.count).max() ?? 0
-            return Answer(listed.map { ["name": $0.name, "summary": $0.summary, "changes": $0.changes] as [String: Any] },
-                          text: listed.map {
-                              $0.name.padding(toLength: width, withPad: " ", startingAt: 0)
-                                  + "  " + ($0.changes ? "changes" : "reads  ") + "  " + $0.summary
-                          }.joined(separator: "\n"))
+        register("methods") { [unowned self] request in
+            self.listMethods(request)
         }
+        #if DEBUG
+        for spec in CommandLineCatalog.all where methods[spec.name] == nil {
+            assertionFailure("\(spec.name) is in CommandLineCatalog but has no method")
+        }
+        #endif
     }
 
-    func register(_ name: String, _ summary: String, changes: Bool,
-                  _ run: @escaping @MainActor (Request) async throws -> Answer) {
-        methods[name] = Method(name: name, summary: summary, changes: changes, run: run)
+    /// Registers what a method does, under its name in `CommandLineCatalog`
+    /// (which says what it is and takes)
+    func register(_ name: String, _ run: @escaping @MainActor (Request) async throws -> Answer) {
+        guard let spec = CommandLineCatalog.method(named: name) else {
+            assertionFailure("\(name) isn't in CommandLineCatalog")
+            return
+        }
+        methods[name] = Method(spec: spec, run: run)
+    }
+
+    /// `methods`: each method with what it does; an exact name with its
+    /// parameters too
+    private func listMethods(_ request: Request) -> Answer {
+        let prefix = request.string("name") ?? ""
+        if let method = methods[prefix] {
+            let spec = method.spec
+            let effect = switch spec.effect {
+            case .reads: "Only reads."
+            case .changes: "Changes things."
+            case .destructive: "Acts on pages or closes things."
+            }
+            var lines = ["\(spec.name)  \(spec.title)", "", spec.toolDescription, effect, ""]
+            lines += spec.params.isEmpty ? ["Takes no parameters."] : ["Parameters:"] + spec.params.map { "  " + $0.line }
+            return Answer(methodData(spec), text: lines.joined(separator: "\n"))
+        }
+        let listed = methods.keys.filter { $0.hasPrefix(prefix) }.sorted().compactMap { methods[$0]?.spec }
+        let width = listed.map(\.name.count).max() ?? 0
+        return Answer(listed.map(methodData),
+                      text: listed.map {
+                          $0.name.padding(toLength: width, withPad: " ", startingAt: 0)
+                              + "  " + ($0.changes ? "changes" : "reads  ") + "  " + $0.summary
+                      }.joined(separator: "\n"))
+    }
+
+    private func methodData(_ spec: CommandLineMethodSpec) -> [String: Any] {
+        ["name": spec.name, "title": spec.title, "summary": spec.summary, "description": spec.toolDescription,
+         "changes": spec.changes, "destructive": spec.effect == .destructive, "params": spec.inputSchema]
     }
 
     // MARK: - Requests
@@ -136,8 +167,9 @@ final class CommandLineMethods {
         let sessionName = (message["session"] as? String).flatMap { $0.isEmpty ? nil : String($0.prefix(120)) } ?? "default"
         let session = CommandLineControl.shared.session(named: sessionName)
         session.commandCount += 1
-        let request = Request(params: message["params"] as? [String: Any] ?? [:], client: client, session: session)
         do {
+            let params = try method.spec.checked(message["params"] as? [String: Any] ?? [:])
+            let request = Request(params: params, client: client, session: session)
             let result = try await method.run(request)
             var payload: [String: Any] = ["data": JSONSafe.value(result.data), "text": result.text]
             if result.untrusted { payload["untrusted"] = true }

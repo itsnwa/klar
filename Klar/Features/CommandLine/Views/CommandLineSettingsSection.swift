@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// Settings › General › Command Line: whether programs may control Klar
-/// with the `klar` command, where the command is, and the skill that
-/// teaches coding agents to use it.
+/// with the `klar` command, where the command is, the skill that teaches
+/// coding agents to use it, and its MCP server for agents that prefer tools.
 struct CommandLineSettingsSection: View {
     @ObservedObject var settingsManager: TOMLSettingsManager
     @State private var linkStatus = CommandLineLink.status
@@ -11,6 +11,10 @@ struct CommandLineSettingsSection: View {
     @State private var skillAgents: [KlarCLISkill.Agent] = []
     @State private var installedSkills: Set<KlarCLISkill.Agent> = []
     @State private var skillError: String?
+    @State private var mcpAgents: [KlarMCP.Installer.Agent] = []
+    @State private var addedMCP: Set<KlarMCP.Installer.Agent> = []
+    @State private var mcpError: String?
+    @State private var isAddingMCP = false
 
     private var command: String { CommandLineProtocol.commandName }
 
@@ -36,6 +40,15 @@ struct CommandLineSettingsSection: View {
                         Button(installedSkills.isSuperset(of: skillAgents) ? "Update Skill" : "Install Skill") {
                             installSkills()
                         }
+                    }
+                }
+
+                SettingsRow(title: "MCP server", subtitle: mcpSubtitle) {
+                    if !mcpAgents.isEmpty, !addedMCP.isSuperset(of: mcpAgents) {
+                        Button("Add Server") {
+                            addMCPServer()
+                        }
+                        .disabled(isAddingMCP)
                     }
                 }
             }
@@ -77,10 +90,56 @@ struct CommandLineSettingsSection: View {
         return "Teach \(names) to use the command, with a skill in their own folder"
     }
 
+    private var mcpSubtitle: String {
+        if let mcpError { return mcpError }
+        let others = "Other apps: run \(command) mcp config for the settings to add"
+        if mcpAgents.isEmpty {
+            return "For agents and apps that call tools rather than run commands. \(others)"
+        }
+        let names = mcpAgents.map(\.title).formatted(.list(type: .and))
+        if addedMCP.isSuperset(of: mcpAgents) {
+            return "\(names) can use Klar’s tools. \(others)"
+        }
+        return "Add Klar’s tools to \(names), for agents that call tools rather than run commands. \(others)"
+    }
+
     private func refresh() {
         linkStatus = CommandLineLink.status
         skillAgents = KlarCLISkill.Agent.allCases.filter { $0.isInstalledOnThisMac && $0 != .general }
         installedSkills = Set(KlarCLISkill.Agent.allCases.filter { KlarCLISkill.isInstalled(for: $0) })
+        let installer = KlarMCP.Installer(environment: ProcessInfo.processInfo.environment)
+        mcpAgents = KlarMCP.Installer.Agent.allCases.filter(\.isInstalledOnThisMac)
+        addedMCP = Set(mcpAgents.filter { installer.isInstalled(for: $0) })
+    }
+
+    /// Adds the server to the agents that don't have it, with their own
+    /// commands (`claude mcp add`), found on the shell's PATH
+    private func addMCPServer() {
+        mcpError = nil
+        isAddingMCP = true
+        let agents = mcpAgents.filter { !addedMCP.contains($0) }
+        Task {
+            let environment = await AICommandLine.environment()
+            let failure = await Self.addServer(to: agents, environment: environment)
+            if let failure { mcpError = "Couldn’t add the server: \(failure)" }
+            isAddingMCP = false
+            refresh()
+        }
+    }
+
+    @concurrent
+    private static func addServer(to agents: [KlarMCP.Installer.Agent], environment: [String: String]) async -> String? {
+        let installer = KlarMCP.Installer(environment: environment)
+        for agent in agents {
+            do {
+                try installer.install(for: agent)
+            } catch let error as CommandLineError {
+                return error.message + (error.remedy.map { " \($0)" } ?? "")
+            } catch {
+                return error.localizedDescription
+            }
+        }
+        return nil
     }
 
     private func installSkills() {

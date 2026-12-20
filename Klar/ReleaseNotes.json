@@ -5,7 +5,7 @@
       {
         "symbol": "terminal",
         "title": "Klar from the command line",
-        "detail": "Turn on Settings › General › Command Line and coding agents like Claude Code and Codex can open pages in Klar, read them, click, type, answer dialogs, upload and download files, read the console and requests and take screenshots with the klar command, signed in as you, in tabs that show they’re controlled, with a button to stop them."
+        "detail": "Turn on Settings › General › Command Line and coding agents like Claude Code and Codex can open pages in Klar, read them, click, type, answer dialogs, upload and download files, read the console and requests and take screenshots with the klar command or as MCP tools, signed in as you, in tabs that show they’re controlled, with a button to stop them."
       }
     ],
     "improvements": [

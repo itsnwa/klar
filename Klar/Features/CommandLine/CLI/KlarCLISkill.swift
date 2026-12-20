@@ -200,6 +200,9 @@ nonisolated enum KlarCLISkill {
         - `--json` gives `{"success", "data", "error"}`; errors have a `code` and a `remedy` saying what to do.
         - `notes` keeps notes about a site for next time (`notes add "Search is under the ☰ menu"`); read them
           when you come back to a site.
+        - `\(klar) methods <method>` shows what one of Klar's methods takes, for `\(klar) call <method> '{…}'`.
+          The same methods are MCP tools with `\(klar) mcp` (`page.click` is `page_click`): if you have them, either
+          works, and they share this session when started from the same conversation.
         """
     }
 }

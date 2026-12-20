@@ -10,25 +10,25 @@ import WebKit
 /// frames in it.
 extension CommandLineMethods {
     func registerPageMethods() {
-        register("page.info", "The page's title and address, and whether it's loading", changes: false) { request in
+        register("page.info") { request in
             try await self.onPage(request, reading: true) { tab in
                 Answer(self.pageData(tab), text: self.pageHeader(tab), untrusted: true)
             }
         }
-        register("page.snapshot", "The page's landmarks, headings, text and controls, each with a ref (e12)", changes: false) { request in
+        register("page.snapshot") { request in
             try await self.onPage(request, reading: true) { tab in try await self.snapshot(request, tab) }
         }
-        register("page.read", "The page's readable text as Markdown, with its links", changes: false) { request in
+        register("page.read") { request in
             try await self.onPage(request, reading: true) { tab in try await self.read(request, tab) }
         }
-        register("page.text", "The text of the page, or of an element", changes: false) { request in
+        register("page.text") { request in
             try await self.onPage(request, reading: true) { tab in
                 let limit = request.int("limit") ?? 100_000
                 let text = try await self.run("text", [orNull(request.string("selector")), limit], in: tab) as? String ?? ""
                 return Answer(text, text: text, untrusted: true)
             }
         }
-        register("page.links", "The page's links, optionally those matching a pattern", changes: false) { request in
+        register("page.links") { request in
             try await self.onPage(request, reading: true) { tab in
                 let links = try await self.run("links", [orNull(request.string("pattern")), request.int("limit") ?? 200], in: tab)
                     as? [[String: Any]] ?? []
@@ -36,7 +36,7 @@ extension CommandLineMethods {
                 return Answer(links, text: lines.isEmpty ? "No links." : lines.joined(separator: "\n"), untrusted: true)
             }
         }
-        register("page.get", "A value from the page: title, url, count, or an element's text, html, value, attr, box, styles", changes: false) { request in
+        register("page.get") { request in
             try await self.onPage(request, reading: true) { tab in
                 let what = try request.require("what", "what to get (title, url, text, html, value, attr, count, box…)")
                 let value = try await self.run("get", [what, orNull(request.string("selector")), orNull(request.string("name")),
@@ -44,7 +44,7 @@ extension CommandLineMethods {
                 return Answer(orNull(value), text: Self.text(of: value), untrusted: true)
             }
         }
-        register("page.is", "Whether an element is visible, hidden, enabled, disabled, checked, editable, focused…", changes: false) { request in
+        register("page.is") { request in
             try await self.onPage(request, reading: true) { tab in
                 let state = try request.require("state", "a state (visible, hidden, enabled, disabled, checked…)")
                 let selector = try request.require("selector", "an element (a ref like @e3, or a selector)")
@@ -52,37 +52,37 @@ extension CommandLineMethods {
                 return Answer(value, text: value ? "true" : "false")
             }
         }
-        register("page.find", "Elements by role and name, text, label, placeholder, alt, title or test ID; optionally act on one", changes: true) { request in
+        register("page.find") { request in
             try await self.onPage(request, reading: request.string("action") == nil) { tab in try await self.find(request, tab) }
         }
-        register("page.click", "Click an element as the person would (or double-click with count 2)", changes: true) { request in
+        register("page.click") { request in
             try await self.onPage(request) { tab in
                 try await self.reportingChanges(request, tab) { try await self.click(request, tab, selector: try self.selector(request)) }
             }
         }
-        register("page.hover", "Move the pointer over an element", changes: true) { request in
+        register("page.hover") { request in
             try await self.onPage(request) { tab in
                 try await self.reportingChanges(request, tab) { try await self.hover(request, tab, selector: try self.selector(request)) }
             }
         }
-        register("page.fill", "Replace a field's text, as typed", changes: true) { request in
+        register("page.fill") { request in
             try await self.onPage(request) { tab in
                 try await self.reportingChanges(request, tab) {
                     try await self.fill(request, tab, selector: try self.selector(request), text: request.string("text") ?? "")
                 }
             }
         }
-        register("page.type", "Type text into a field (or the focused element) without clearing it", changes: true) { request in
+        register("page.type") { request in
             try await self.onPage(request) { tab in
                 try await self.reportingChanges(request, tab) { try await self.type(request, tab) }
             }
         }
-        register("page.press", "Press keys or shortcuts: Enter, Tab, Escape, ArrowDown, Meta+A, Shift+Tab…", changes: true) { request in
+        register("page.press") { request in
             try await self.onPage(request) { tab in
                 try await self.reportingChanges(request, tab) { try await self.press(request, tab) }
             }
         }
-        register("page.select", "Choose options in a menu (<select>) by value or label, or --index", changes: true) { request in
+        register("page.select") { request in
             try await self.onPage(request) { tab in
                 try await self.reportingChanges(request, tab) {
                     let values = request.strings("values")
@@ -95,7 +95,7 @@ extension CommandLineMethods {
                 }
             }
         }
-        register("page.check", "Check (or with checked false, uncheck) a checkbox, radio button or switch", changes: true) { request in
+        register("page.check") { request in
             try await self.onPage(request) { tab in
                 try await self.reportingChanges(request, tab) {
                     try await self.setChecked(request, tab, selector: try self.selector(request),
@@ -103,13 +103,13 @@ extension CommandLineMethods {
                 }
             }
         }
-        register("page.focus", "Focus an element", changes: true) { request in
+        register("page.focus") { request in
             try await self.onPage(request) { tab in
                 let described = try await self.run("focusElement", [try self.selector(request), orNull(request.int("nth"))], in: tab)
                 return Answer(text: "✓ Focused \(described as? String ?? "it")", untrusted: true)
             }
         }
-        register("page.scroll", "Scroll the page or an element: up, down, left, right, top, bottom", changes: true) { request in
+        register("page.scroll") { request in
             try await self.onPage(request) { tab in
                 let result = try await self.run("scrollPage", [[
                     "direction": request.string("direction") ?? "down",
@@ -121,25 +121,25 @@ extension CommandLineMethods {
                 return Answer(result, text: "✓ Scrolled to \(top) of \(height)\(edge)")
             }
         }
-        register("page.scrollIntoView", "Scroll an element into view", changes: true) { request in
+        register("page.scrollIntoView") { request in
             try await self.onPage(request) { tab in
                 let described = try await self.run("scrollIntoView", [try self.selector(request), orNull(request.int("nth"))], in: tab)
                 return Answer(text: "✓ Scrolled to \(described as? String ?? "it")", untrusted: true)
             }
         }
-        register("page.eval", "Run JavaScript in the page (an expression, or statements with return) and give its result", changes: true) { request in
+        register("page.eval") { request in
             try await self.onPage(request) { tab in try await self.evaluate(request, tab) }
         }
-        register("page.wait", "Wait for an element, text, address, the page to load, a script to be true, or some milliseconds", changes: false) { request in
+        register("page.wait") { request in
             try await self.onPage(request, reading: true) { tab in try await self.wait(request, tab) }
         }
-        register("page.navigate", "Load an address (or a search) in the tab", changes: true) { request in
+        register("page.navigate") { request in
             try await self.onPage(request) { tab in
                 try self.navigate(tab, to: try request.require("url", "an address"))
                 return await self.afterNavigation(request, tab)
             }
         }
-        register("page.back", "Go back in the tab's history", changes: true) { request in
+        register("page.back") { request in
             try await self.onPage(request) { tab in
                 let webView = try await self.webView(of: tab)
                 guard webView.canGoBack else { throw CommandLineError("no_history", "There's nothing to go back to.") }
@@ -147,7 +147,7 @@ extension CommandLineMethods {
                 return await self.afterNavigation(request, tab)
             }
         }
-        register("page.forward", "Go forward in the tab's history", changes: true) { request in
+        register("page.forward") { request in
             try await self.onPage(request) { tab in
                 let webView = try await self.webView(of: tab)
                 guard webView.canGoForward else { throw CommandLineError("no_history", "There's nothing to go forward to.") }
@@ -155,23 +155,23 @@ extension CommandLineMethods {
                 return await self.afterNavigation(request, tab)
             }
         }
-        register("page.reload", "Reload the page (hard: without the cache)", changes: true) { request in
+        register("page.reload") { request in
             try await self.onPage(request) { tab in
                 let webView = try await self.webView(of: tab)
                 if request.bool("hard") { webView.reloadFromOrigin() } else { webView.reload() }
                 return await self.afterNavigation(request, tab)
             }
         }
-        register("page.stop", "Stop loading the page", changes: true) { request in
+        register("page.stop") { request in
             try await self.onPage(request) { tab in
                 try await self.webView(of: tab).stopLoading()
                 return Answer(self.pageData(tab), text: "✓ Stopped \(self.pageHeader(tab))", untrusted: true)
             }
         }
-        register("page.screenshot", "A PNG (or JPEG) of what the tab shows, or of an element", changes: false) { request in
+        register("page.screenshot") { request in
             try await self.onPage(request, reading: true) { tab in try await self.screenshot(request, tab) }
         }
-        register("page.pdf", "The page as a PDF", changes: false) { request in
+        register("page.pdf") { request in
             try await self.onPage(request, reading: true) { tab in
                 let data = try await self.webView(of: tab).pdf(configuration: WKPDFConfiguration())
                 return Answer(["pdf": data.base64EncodedString(), "bytes": data.count], text: "✓ PDF of \(self.pageHeader(tab))", untrusted: true)

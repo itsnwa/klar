@@ -118,7 +118,8 @@ nonisolated enum KlarCLI {
         var window: String?
         var timeout: Double?
         var outputFile: String?
-        var maxOutput = 12_000
+        static let defaultMaxOutput = 12_000
+        var maxOutput = defaultMaxOutput
         var full = false
         var boundaries: Bool
         var launches = true
@@ -244,7 +245,7 @@ nonisolated enum KlarCLI {
         }
     }
 
-    private static func saveWholeOutput(_ text: String) -> String? {
+    static func saveWholeOutput(_ text: String) -> String? {
         let folder = CommandLineProtocol.commandFolder.appendingPathComponent("Output", isDirectory: true)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         // Only the last few are kept
@@ -296,21 +297,31 @@ nonisolated enum KlarCLI {
     /// Klar's bundle: the app this executable is in, wherever the link to
     /// it is
     static var appBundle: Bundle? {
+        guard let path = executablePath else { return nil }
+        let executable = URL(fileURLWithPath: path)
+        // …/Klar.app/Contents/MacOS/Klar
+        return Bundle(url: executable.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent())
+    }
+
+    /// This executable, links resolved
+    static var executablePath: String? {
         var size: UInt32 = 0
         _NSGetExecutablePath(nil, &size)
         var buffer = [CChar](repeating: 0, count: Int(size) + 1)
         guard _NSGetExecutablePath(&buffer, &size) == 0, let resolved = realpath(buffer, nil) else { return nil }
         defer { free(resolved) }
-        let executable = URL(fileURLWithPath: String(cString: resolved))
-        // …/Klar.app/Contents/MacOS/Klar
-        return Bundle(url: executable.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent())
+        return String(cString: resolved)
     }
 
     /// A connection to the running Klar
     final class Connection {
         private let socket: CommandLineSocket
         private var nextID = 1
-        private let client = clientName
+        /// What the control bar calls the program asking
+        var client = clientName
+        /// The last request never reached Klar (it had gone away since the
+        /// connection opened), so asking again elsewhere can't act twice
+        private(set) var lastSendFailed = false
 
         private init(socket: CommandLineSocket) {
             self.socket = socket
@@ -346,7 +357,8 @@ nonisolated enum KlarCLI {
             let request: [String: Any] = [
                 "id": id, "method": method, "params": params, "session": options.session, "client": client,
             ]
-            guard socket.send(request), let answer = socket.readMessage() else {
+            lastSendFailed = !socket.send(request)
+            guard !lastSendFailed, let answer = socket.readMessage() else {
                 throw CommandLineError("unreachable", "Klar stopped answering.",
                                        remedy: "Check that Klar is still open and Settings › General › Command Line is on.")
             }
