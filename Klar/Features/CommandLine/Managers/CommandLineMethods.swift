@@ -5,7 +5,9 @@ import AppKit
 /// main actor. The command's subcommands are these methods with friendlier
 /// arguments; `klar call METHOD` asks for one directly, and `klar methods`
 /// lists them. Klar's own (windows, tabs, spaces, history) are in
-/// `CommandLineMethods+Klar`, a page's in `CommandLineMethods+Page`.
+/// `CommandLineMethods+Klar`, a page's in `CommandLineMethods+Page`, and
+/// what happens around a page (dialogs, files, downloads, console, network)
+/// in `CommandLineMethods+Activity`.
 @MainActor
 final class CommandLineMethods {
     static let shared = CommandLineMethods()
@@ -94,6 +96,7 @@ final class CommandLineMethods {
     private init() {
         registerKlarMethods()
         registerPageMethods()
+        registerActivityMethods()
         register("methods", "List the methods Klar answers", changes: false) { [unowned self] request in
             let names = request.string("name").map { name in self.methods.keys.filter { $0.hasPrefix(name) } }
                 ?? Array(self.methods.keys)

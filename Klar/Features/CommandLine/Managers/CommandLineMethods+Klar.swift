@@ -379,7 +379,7 @@ extension CommandLineMethods {
             guard !tab.isPrivate else { throw CommandLineError("private_tab", "Programs can't reach private tabs.") }
             guard let owner = BrowserWindowSession.owner(ofTab: tab.id) else { continue }
             closed.append(line(for: tab).trimmingCharacters(in: .whitespaces))
-            CommandLineControl.shared.release(tab.id)
+            CommandLineControl.shared.release(tab.id, dialogsToPerson: false)
             if request.session.openedTabIDs.remove(tab.id) != nil {
                 // Its own: closed without asking the page or offering Undo
                 owner.tabManager.closeTab(tab)

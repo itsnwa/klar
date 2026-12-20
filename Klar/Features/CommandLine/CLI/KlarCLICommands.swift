@@ -10,6 +10,9 @@ nonisolated enum KlarCLICommands {
         var params: [String: Any] = [:]
         /// Where to write the picture or PDF the answer carries
         var savesFile: String?
+        /// Asked again and again for what's new (`--follow`), the answer's
+        /// `next` as the next `since`, until interrupted or `--timeout`
+        var follows = false
     }
 
     enum Group: String, CaseIterable, Sendable {
@@ -17,6 +20,7 @@ nonisolated enum KlarCLICommands {
         case reading = "Reading a page"
         case acting = "Acting in a page"
         case navigating = "Waiting and going places"
+        case activity = "Dialogs, files, console and network"
         case pictures = "Pictures"
         case more = "More"
     }
@@ -424,6 +428,150 @@ nonisolated enum KlarCLICommands {
         Command(names: ["info", "url", "title"], usage: "info", summary: "The page's title and address", group: .navigating) { parser, _ in
             _ = try positionals(&parser, 0...0, "info")
             return Request(method: "page.info")
+        },
+
+        // Dialogs, files, console and network
+        Command(names: ["dialog"], usage: "dialog [accept [<text>] | dismiss | policy [hold|accept|dismiss] [--text T]]",
+                summary: "The dialog the page shows (alert, confirm, prompt, “Leave this page?”, a file chooser), and answer it", group: .activity,
+                details: """
+                dialog                 the dialog open in the tab, if any, and the session's policy
+                dialog accept [text]   OK (a prompt gets the text, else its default); “Leave this page?”: leave
+                dialog dismiss         Cancel; “Leave this page?”: stay; a file chooser: cancel
+                dialog policy accept   answer dialogs in this session's tabs at once (accept or dismiss);
+                                       hold (the default) waits for `dialog accept|dismiss`
+                While a dialog waits, the page waits too: page commands fail with dialog_open until it's answered.
+                Actions say when they open one. When control of the tab ends, a waiting dialog goes to the person.
+                """, brief: "dialog [accept|dismiss|policy]") { parser, _ in
+            let text = parser.option("--text")
+            var values = try parser.positionals()
+            guard let action = values.first?.lowercased() else { return Request(method: "dialog.info") }
+            values.removeFirst()
+            switch action {
+            case "accept", "ok":
+                guard values.count <= 1 else { throw CommandLineError.usage("Quote the prompt's text as one argument.") }
+                var params: [String: Any] = [:]
+                if let answer = values.first ?? text { params["text"] = answer }
+                return Request(method: "dialog.accept", params: params)
+            case "dismiss", "cancel":
+                guard values.isEmpty else { throw CommandLineError.usage("dialog dismiss takes nothing more.") }
+                return Request(method: "dialog.dismiss")
+            case "policy":
+                var params: [String: Any] = [:]
+                if let policy = values.first { params["policy"] = policy }
+                if let text { params["text"] = text }
+                return Request(method: "dialog.policy", params: params)
+            case "info", "show":
+                return Request(method: "dialog.info")
+            default:
+                throw CommandLineError.usage("dialog takes accept, dismiss or policy.", remedy: "`\(CommandLineProtocol.commandName) help dialog`")
+            }
+        },
+        Command(names: ["upload"], usage: "upload [<selector>] <file>… [--nth N]",
+                summary: "Choose files for a file field or the button that asks for them (without a selector: the file chooser open)",
+                group: .activity,
+                details: """
+                upload @e9 ~/Desktop/photo.jpg     the field (a hidden input[type=file] too) or the button that opens the chooser
+                upload a.pdf b.pdf                 the file chooser the page has open (an action reported it)
+                Only the files named, and only files that are there. Several only where the field takes several.
+                """, brief: "upload [<selector>] <file>…") { parser, _ in
+            var params: [String: Any] = [:]
+            try element(&parser, &params)
+            var values = try positionals(&parser, 1...200, "upload [<selector>] <file>…")
+            // A first argument that's a file on disk is a file, not a selector
+            let first = values[0]
+            let firstIsFile = !first.hasPrefix("@") && FileManager.default.fileExists(atPath: KlarCLI.absolutePath(first))
+            if !firstIsFile {
+                guard values.count > 1 else {
+                    throw CommandLineError("no_file", "There's no file at \(KlarCLI.absolutePath(first)).",
+                                           remedy: "Usage: \(CommandLineProtocol.commandName) upload [<selector>] <file>…")
+                }
+                params["selector"] = values.removeFirst()
+            }
+            params["files"] = values.map(KlarCLI.absolutePath)
+            return Request(method: "page.upload", params: params)
+        },
+        Command(names: ["downloads"], usage: "downloads [--limit N]", summary: "Klar's downloads, newest first, with where each went", group: .activity) { parser, _ in
+            var params: [String: Any] = [:]
+            if let limit = try parser.int("--limit", "-n") { params["limit"] = limit }
+            _ = try positionals(&parser, 0...0, "downloads")
+            return Request(method: "downloads.list", params: params)
+        },
+        Command(names: ["download"], usage: "download <selector|url> [--path P] [--nth N]",
+                summary: "Click what downloads a file, or download an address, wait for it, and print where it went", group: .activity,
+                details: """
+                download @e4                       click it and wait for the download it starts
+                download https://x.com/a.zip       download the address with the tab's sign-ins (a relative one: the page's)
+                --path ~/Desktop/                  put it there (a folder, or a file name); never replaces a file
+                Waits up to 5 minutes unless --timeout says otherwise.
+                """, brief: "download <selector|url>") { parser, _ in
+            var params: [String: Any] = [:]
+            if let path = parser.option("--path", "-p") { params["path"] = KlarCLI.absolutePath(path) }
+            if let url = parser.option("--url") { params["url"] = url }
+            try element(&parser, &params)
+            let values = try positionals(&parser, params["url"] == nil ? 1...1 : 0...0, "download <selector|url>")
+            if let target = values.first {
+                if target.contains("://") { params["url"] = target } else { params["selector"] = target }
+            }
+            return Request(method: "page.download", params: params)
+        },
+        Command(names: ["console"], usage: "console [--level debug|log|warn|error] [--filter T] [--limit N] [--follow] [--clear]",
+                summary: "The page's console messages and errors, since a program began controlling the tab", group: .activity,
+                details: """
+                --level warn     warnings and errors only (each level and those above it)
+                --filter T       messages containing T
+                --follow         keep printing new ones until interrupted or --timeout (`--timeout 30s`)
+                --clear          forget what's recorded so far
+                Recorded from when a program begins acting in the tab until a minute after its last command.
+                """) { parser, _ in
+            var params: [String: Any] = ["clear": parser.flag("--clear")]
+            let follows = parser.flag("-f", "--follow")
+            if let level = parser.option("--level", "-l") { params["level"] = level }
+            if let filter = parser.option("--filter") { params["filter"] = filter }
+            if let limit = try parser.int("--limit", "-n") { params["limit"] = limit }
+            _ = try positionals(&parser, 0...0, "console")
+            return Request(method: "page.console", params: params, follows: follows)
+        },
+        Command(names: ["errors"], usage: "errors [--limit N] [--follow]",
+                summary: "The page's uncaught errors and unhandled promise rejections, with their stacks", group: .activity) { parser, _ in
+            var params: [String: Any] = [:]
+            let follows = parser.flag("-f", "--follow")
+            if let limit = try parser.int("--limit", "-n") { params["limit"] = limit }
+            _ = try positionals(&parser, 0...0, "errors")
+            return Request(method: "page.errors", params: params, follows: follows)
+        },
+        Command(names: ["network", "requests"],
+                usage: "network [wait <pattern>] [--filter P] [--type fetch,xhr…] [--method M] [--status N] [--failed] [--limit N] [--follow] [--clear]",
+                summary: "The requests the page made, with status, type and timing (or wait for one)", group: .activity,
+                details: """
+                network                        the page's requests since a program began controlling the tab
+                network --filter "*/api/*"     those whose address matches (* for anything, else a part of it)
+                network --type fetch,xhr       by type: document, script, stylesheet, image, font, media, fetch, xhr…
+                network --failed               failed ones and those answered 400 or more
+                network --follow               keep printing requests as they finish, until interrupted or --timeout
+                network wait "/api/save"       until a request like it finishes (since your previous command in the
+                                               tab, so `click` then `network wait` doesn't miss a quick one);
+                                               --status 200, --method POST narrow it
+                No headers or bodies: addresses, status, type, size and timing only.
+                """, brief: "network [wait <pattern>]") { parser, _ in
+            var params: [String: Any] = ["clear": parser.flag("--clear"), "failed": parser.flag("--failed")]
+            let follows = parser.flag("-f", "--follow")
+            if let filter = parser.option("--filter") { params["filter"] = filter }
+            if let type = parser.option("--type") { params["type"] = type }
+            if let method = parser.option("--method") { params["method"] = method }
+            if let status = try parser.int("--status") { params["status"] = status }
+            if let limit = try parser.int("--limit", "-n") { params["limit"] = limit }
+            let values = try positionals(&parser, 0...2, "network [wait <pattern>]")
+            if values.first == "wait" {
+                guard values.count == 2 else { throw CommandLineError.usage("Name the address to wait for: network wait <pattern>") }
+                params["pattern"] = values[1]
+                params.removeValue(forKey: "filter")
+                return Request(method: "page.networkWait", params: params)
+            }
+            if let pattern = values.first {
+                guard values.count == 1 else { throw CommandLineError.usage("network takes one pattern, or wait <pattern>.") }
+                params["filter"] = pattern
+            }
+            return Request(method: "page.network", params: params, follows: follows)
         },
 
         // Pictures

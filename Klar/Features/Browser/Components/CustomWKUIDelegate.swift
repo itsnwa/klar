@@ -119,28 +119,48 @@ class CustomWKUIDelegate: NSObject, WKUIDelegate {
         }
     }
     
+    /// The tab's own page, not a popup window it opened (they share this
+    /// delegate): only its dialogs go to a program controlling the tab.
+    private func isOwnPage(_ webView: WKWebView) -> Bool {
+        TabWebViewCoordinator.coordinator(for: tabId)?.webView === webView
+    }
+
     // MARK: - JavaScript Dialog Handling
+    // In a tab a program controls (the `klar` command), the dialog waits for
+    // it instead of the person (CommandLineDialogs), and goes to the person
+    // if control ends first.
     func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping @MainActor () -> Void) {
         // A locked private tab's page shows nothing: dismissed unseen
         guard !isLocked else {
             completionHandler()
             return
         }
+        if isOwnPage(webView), CommandLineDialogs.shared.intercept(
+            tabID: tabId, kind: .alert, message: message, frame: frame,
+            reply: { _ in completionHandler() },
+            showToPerson: { [weak self, weak webView] in
+                guard let self, let webView else { return completionHandler() }
+                self.showAlertPanel(message: message, in: webView, completionHandler: completionHandler)
+            }) { return }
         DispatchQueue.main.async {
-            let alert = NSAlert()
-            alert.messageText = "Alert"
-            alert.informativeText = message
-            alert.alertStyle = .informational
-            alert.addButton(withTitle: "OK")
-            
-            if let window = webView.presentationWindow {
-                alert.beginSheetModal(for: window) { _ in
-                    completionHandler()
-                }
-            } else {
-                alert.runModal()
+            self.showAlertPanel(message: message, in: webView, completionHandler: completionHandler)
+        }
+    }
+
+    private func showAlertPanel(message: String, in webView: WKWebView, completionHandler: @escaping @MainActor () -> Void) {
+        let alert = NSAlert()
+        alert.messageText = "Alert"
+        alert.informativeText = message
+        alert.alertStyle = .informational
+        alert.addButton(withTitle: "OK")
+
+        if let window = webView.presentationWindow {
+            alert.beginSheetModal(for: window) { _ in
                 completionHandler()
             }
+        } else {
+            alert.runModal()
+            completionHandler()
         }
     }
     
@@ -149,22 +169,35 @@ class CustomWKUIDelegate: NSObject, WKUIDelegate {
             completionHandler(false)
             return
         }
+        if isOwnPage(webView), CommandLineDialogs.shared.intercept(
+            tabID: tabId, kind: .confirm, message: message, frame: frame,
+            reply: { reply in
+                if case .accept = reply { completionHandler(true) } else { completionHandler(false) }
+            },
+            showToPerson: { [weak self, weak webView] in
+                guard let self, let webView else { return completionHandler(false) }
+                self.showConfirmPanel(message: message, in: webView, completionHandler: completionHandler)
+            }) { return }
         DispatchQueue.main.async {
-            let alert = NSAlert()
-            alert.messageText = "Confirm"
-            alert.informativeText = message
-            alert.alertStyle = .informational
-            alert.addButton(withTitle: "OK")
-            alert.addButton(withTitle: "Cancel")
-            
-            if let window = webView.presentationWindow {
-                alert.beginSheetModal(for: window) { response in
-                    completionHandler(response == .alertFirstButtonReturn)
-                }
-            } else {
-                let response = alert.runModal()
+            self.showConfirmPanel(message: message, in: webView, completionHandler: completionHandler)
+        }
+    }
+
+    private func showConfirmPanel(message: String, in webView: WKWebView, completionHandler: @escaping @MainActor (Bool) -> Void) {
+        let alert = NSAlert()
+        alert.messageText = "Confirm"
+        alert.informativeText = message
+        alert.alertStyle = .informational
+        alert.addButton(withTitle: "OK")
+        alert.addButton(withTitle: "Cancel")
+
+        if let window = webView.presentationWindow {
+            alert.beginSheetModal(for: window) { response in
                 completionHandler(response == .alertFirstButtonReturn)
             }
+        } else {
+            let response = alert.runModal()
+            completionHandler(response == .alertFirstButtonReturn)
         }
     }
     
@@ -173,39 +206,52 @@ class CustomWKUIDelegate: NSObject, WKUIDelegate {
             completionHandler(nil)
             return
         }
+        if isOwnPage(webView), CommandLineDialogs.shared.intercept(
+            tabID: tabId, kind: .prompt, message: prompt, defaultText: defaultText, frame: frame,
+            reply: { reply in
+                if case .accept(let text) = reply { completionHandler(text ?? defaultText ?? "") } else { completionHandler(nil) }
+            },
+            showToPerson: { [weak self, weak webView] in
+                guard let self, let webView else { return completionHandler(nil) }
+                self.showPromptPanel(prompt: prompt, defaultText: defaultText, in: webView, completionHandler: completionHandler)
+            }) { return }
         DispatchQueue.main.async {
-            let alert = NSAlert()
-            alert.messageText = "Input Required"
-            alert.informativeText = prompt
-            alert.alertStyle = .informational
-            alert.addButton(withTitle: "OK")
-            alert.addButton(withTitle: "Cancel")
-            
-            let textField = NSTextField(frame: NSRect(x: 0, y: 0, width: 300, height: 24))
-            textField.stringValue = defaultText ?? ""
-            textField.placeholderString = "Enter text..."
-            alert.accessoryView = textField
-            
-            if let window = webView.presentationWindow {
-                // Make the text field first responder after a brief delay
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                    textField.becomeFirstResponder()
-                }
-                
-                alert.beginSheetModal(for: window) { response in
-                    if response == .alertFirstButtonReturn {
-                        completionHandler(textField.stringValue.isEmpty ? nil : textField.stringValue)
-                    } else {
-                        completionHandler(nil)
-                    }
-                }
-            } else {
-                let response = alert.runModal()
+            self.showPromptPanel(prompt: prompt, defaultText: defaultText, in: webView, completionHandler: completionHandler)
+        }
+    }
+
+    private func showPromptPanel(prompt: String, defaultText: String?, in webView: WKWebView, completionHandler: @escaping @MainActor (String?) -> Void) {
+        let alert = NSAlert()
+        alert.messageText = "Input Required"
+        alert.informativeText = prompt
+        alert.alertStyle = .informational
+        alert.addButton(withTitle: "OK")
+        alert.addButton(withTitle: "Cancel")
+
+        let textField = NSTextField(frame: NSRect(x: 0, y: 0, width: 300, height: 24))
+        textField.stringValue = defaultText ?? ""
+        textField.placeholderString = "Enter text..."
+        alert.accessoryView = textField
+
+        if let window = webView.presentationWindow {
+            // Make the text field first responder after a brief delay
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                textField.becomeFirstResponder()
+            }
+
+            alert.beginSheetModal(for: window) { response in
                 if response == .alertFirstButtonReturn {
                     completionHandler(textField.stringValue.isEmpty ? nil : textField.stringValue)
                 } else {
                     completionHandler(nil)
                 }
+            }
+        } else {
+            let response = alert.runModal()
+            if response == .alertFirstButtonReturn {
+                completionHandler(textField.stringValue.isEmpty ? nil : textField.stringValue)
+            } else {
+                completionHandler(nil)
             }
         }
     }
@@ -734,7 +780,16 @@ class CustomWKUIDelegate: NSObject, WKUIDelegate {
     }
     
     // MARK: - File Upload Support
+    // In a tab a program controls, the files named by `klar upload`, or the
+    // chooser waits for it (CommandLineDialogs); cancelled if control ends.
     func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping @MainActor ([URL]?) -> Void) {
+        if isOwnPage(webView), CommandLineDialogs.shared.intercept(
+            tabID: tabId, kind: .fileChooser, message: "", frame: frame,
+            allowsMultipleFiles: parameters.allowsMultipleSelection, allowsDirectories: parameters.allowsDirectories,
+            reply: { reply in
+                if case .files(let files) = reply { completionHandler(files) } else { completionHandler(nil) }
+            },
+            showToPerson: nil) { return }
         DispatchQueue.main.async {
             let openPanel = NSOpenPanel()
             openPanel.allowsMultipleSelection = parameters.allowsMultipleSelection
@@ -760,10 +815,6 @@ class CustomWKUIDelegate: NSObject, WKUIDelegate {
             }
         }
     }
-    
-
-    
-
     
     // MARK: - Printing
 
@@ -885,6 +936,21 @@ class CustomWKUIDelegate: NSObject, WKUIDelegate {
             return
         }
         let isClosing = closeAnswer != nil && closingWebView === webView
+        // Leaving a page in a tab a program controls asks the program
+        // (CommandLineDialogs); closing a tab is the person's, and asks them
+        if !isClosing, isOwnPage(webView), CommandLineDialogs.shared.intercept(
+            tabID: tabId, kind: .leavePage, message: message ?? "", frame: frame,
+            reply: { [weak self, weak webView] reply in
+                let leaves: Bool
+                if case .accept = reply { leaves = true } else { leaves = false }
+                completionHandler(leaves)
+                guard !leaves, let self, let webView else { return }
+                self.pageStayed(webView)
+            },
+            showToPerson: { [weak self, weak webView] in
+                guard let self, let webView else { return completionHandler(true) }
+                self.webView(webView, runBeforeUnloadConfirmPanelWithMessage: message, initiatedByFrame: frame, completionHandler: completionHandler)
+            }) { return }
         let alert = NSAlert()
         alert.alertStyle = .warning
         if isClosing {
@@ -908,10 +974,16 @@ class CustomWKUIDelegate: NSObject, WKUIDelegate {
             guard !leaves, let self else { return }
             if isClosing {
                 self.answerClose(false)
-            } else if let webView, let coordinator = TabWebViewCoordinator.coordinator(for: self.tabId),
-                      coordinator.webView === webView {
-                coordinator.pageStayed()
+            } else if let webView {
+                self.pageStayed(webView)
             }
+        }
+    }
+
+    /// The page wasn't left: WebKit's pending address goes
+    private func pageStayed(_ webView: WKWebView) {
+        if let coordinator = TabWebViewCoordinator.coordinator(for: tabId), coordinator.webView === webView {
+            coordinator.pageStayed()
         }
     }
 

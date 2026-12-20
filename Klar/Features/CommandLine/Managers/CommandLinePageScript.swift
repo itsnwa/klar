@@ -913,9 +913,28 @@ enum CommandLinePageScript {
 
     const pageInfo = () => ({ title: document.title, url: location.href, readyState: document.readyState });
 
+    // A file field, or the control that opens a file chooser (`klar upload`)
+    const fileInput = (selector, nth) => {
+      const element = resolve(selector, nth);
+      const isFile = element.localName === 'input' && (element.getAttribute('type') || '').toLowerCase() === 'file';
+      return {
+        isFile, describe: describe(element),
+        multiple: isFile && element.multiple,
+        directories: isFile && !!element.webkitdirectory,
+        accept: isFile ? element.accept : '',
+        disabled: !!element.disabled,
+      };
+    };
+
+    // The names of the files a file field holds
+    const fileNames = (selector, nth) => {
+      const element = resolve(selector, nth);
+      return element.files ? Array.from(element.files).map((file) => file.name) : null;
+    };
+
     globalThis.__klarCLI = {
       snapshot, target, prepareTyping, focusedField, setValue, fieldValueIs, valueOf, selectOptions, checkState, clickElement, focusElement,
-      scrollIntoView, scrollPage, get, is, find, text, links, exists, hasText, elementAt, pageInfo,
+      scrollIntoView, scrollPage, get, is, find, text, links, exists, hasText, elementAt, pageInfo, fileInput, fileNames,
     };
     """#
 }

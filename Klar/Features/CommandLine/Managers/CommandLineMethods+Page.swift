@@ -183,12 +183,17 @@ extension CommandLineMethods {
 
     /// Runs a page command in the request's tab, which shows it's controlled
     /// meanwhile. `reading` lets it act on the tab in front when the session
-    /// has none.
-    private func onPage(_ request: Request, reading: Bool = false,
-                        _ body: (BrowserTab) async throws -> Answer) async throws -> Answer {
+    /// has none. While the page waits on a dialog it can't answer anything,
+    /// so the command fails with `dialog_open` unless it `allowsDialog`.
+    func onPage(_ request: Request, reading: Bool = false, allowsDialog: Bool = false,
+                _ body: (BrowserTab) async throws -> Answer) async throws -> Answer {
         let tab = try pageTab(request, reading: reading)
         try CommandLineControl.shared.takeControl(of: tab, client: request.client, session: request.session)
         defer { CommandLineControl.shared.commandFinished(in: tab.id) }
+        request.session.notePageCommand(in: tab.id)
+        if !allowsDialog, let dialog = CommandLineDialogs.shared.blockingDialog(in: tab.id) {
+            throw Self.dialogOpen(dialog)
+        }
         do {
             return try await body(tab)
         } catch var error as CommandLineError {
@@ -213,6 +218,7 @@ extension CommandLineMethods {
         }
         for _ in 0..<80 {
             if let webView = TabWebViewCoordinator.coordinator(for: tab.id)?.webView, !inWindow || webView.window != nil {
+                CommandLineRecorder.shared.attach(webView, to: tab.id)
                 return webView
             }
             try await Task.sleep(for: .milliseconds(50))
@@ -226,12 +232,50 @@ extension CommandLineMethods {
     /// Calls one of the page helpers (`CommandLinePageScript`) in the tab
     func run(_ method: String, _ args: [Any], in tab: BrowserTab) async throws -> Any? {
         let webView = try await webView(of: tab, inWindow: false)
-        do {
-            return try await webView.callAsyncJavaScript(CommandLinePageScript.call(method), arguments: ["args": args],
-                                                         in: nil, contentWorld: CommandLinePageScript.world)
-        } catch {
-            throw Self.scriptError(error)
+        return try await untilDialog(tab) {
+            do {
+                return try await webView.callAsyncJavaScript(CommandLinePageScript.call(method), arguments: ["args": args],
+                                                             in: nil, contentWorld: CommandLinePageScript.world)
+            } catch {
+                throw Self.scriptError(error)
+            }
         }
+    }
+
+    /// Runs a script in the tab's page, giving up on it if the page opens a
+    /// dialog meanwhile (`dialog_open`): the page waits for the dialog's
+    /// answer, and the script with it
+    func untilDialog(_ tab: BrowserTab, _ work: @escaping () async throws -> Any?) async throws -> Any? {
+        if let dialog = CommandLineDialogs.shared.blockingDialog(in: tab.id) { throw Self.dialogOpen(dialog) }
+        let race = DialogRace()
+        let tabID = tab.id
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            Task {
+                do {
+                    let value = try await work()
+                    race.finish { race.value = value; continuation.resume() }
+                } catch {
+                    race.finish { continuation.resume(throwing: error) }
+                }
+            }
+            Task {
+                while !race.isDone {
+                    if let dialog = CommandLineDialogs.shared.blockingDialog(in: tabID) {
+                        race.finish { continuation.resume(throwing: Self.dialogOpen(dialog)) }
+                        return
+                    }
+                    try? await Task.sleep(for: .milliseconds(100))
+                }
+            }
+        }
+        return race.value
+    }
+
+    static func dialogOpen(_ dialog: CommandLineDialogs.Dialog) -> CommandLineError {
+        var error = CommandLineError("dialog_open", "The page is showing a dialog and waits for its answer: \(dialog.summary).",
+                                     remedy: dialog.howToAnswer + ".")
+        error.untrusted = true
+        return error
     }
 
     /// A helper's failure (`Error("klar:<code>:<message>")`) as the
@@ -254,7 +298,7 @@ extension CommandLineMethods {
         return CommandLineError(code, text, remedy: remedy)
     }
 
-    private func selector(_ request: Request) throws -> String {
+    func selector(_ request: Request) throws -> String {
         try request.require("selector", "an element (a ref like @e3 from `klar snapshot`, or a selector)")
     }
 
@@ -327,13 +371,15 @@ extension CommandLineMethods {
     private func read(_ request: Request, _ tab: BrowserTab) async throws -> Answer {
         let webView = try await webView(of: tab, inWindow: false)
         let limit = request.int("limit") ?? 60_000
-        let result: Any?
-        do {
-            result = try await webView.callAsyncJavaScript(FindManager.pageTextScript,
-                                                           arguments: ["limit": limit, "rootSelector": request.string("selector") ?? ""],
-                                                           in: nil, contentWorld: CommandLinePageScript.world)
-        } catch {
-            throw Self.scriptError(error)
+        let selector = request.string("selector") ?? ""
+        let result = try await untilDialog(tab) {
+            do {
+                return try await webView.callAsyncJavaScript(FindManager.pageTextScript,
+                                                             arguments: ["limit": limit, "rootSelector": selector],
+                                                             in: nil, contentWorld: CommandLinePageScript.world)
+            } catch {
+                throw Self.scriptError(error)
+            }
         }
         guard let page = result as? [String: Any] else {
             throw CommandLineError("no_match", request.string("selector").map { "Nothing on the page matches \($0)." } ?? "The page has no text.")
@@ -395,15 +441,33 @@ extension CommandLineMethods {
 
     /// Runs an action and reports what it changed on the page: its address
     /// and title, and the controls that came and went (`--no-changes`
-    /// leaves it out)
-    private func reportingChanges(_ request: Request, _ tab: BrowserTab,
-                                  _ action: () async throws -> String) async throws -> Answer {
+    /// leaves it out),
+    /// and the dialogs it opened.
+    func reportingChanges(_ request: Request, _ tab: BrowserTab,
+                          _ action: () async throws -> String) async throws -> Answer {
         let reports = !request.bool("noChanges")
+        let dialogs = CommandLineDialogs.shared
+        let dialogMark = dialogs.mark
         let before = reports ? await controls(of: tab) : nil
         let beforeURL = tab.url, beforeTitle = tab.title
-        let summary = try await action()
-        guard reports else { return Answer(text: summary, untrusted: true) }
-        await settle(tab)
+        let summary: String
+        do {
+            summary = try await action()
+        } catch let error as CommandLineError where error.code == "dialog_open" && dialogs.mark > dialogMark {
+            // The action's script waits on the dialog it opened: it's done
+            summary = "✓ Done"
+        }
+        var dialogLines = dialogs.answered(in: tab.id, after: dialogMark).map { "  dialog: \($0.summary)" }
+        var data: [String: Any] = [:]
+        if let open = dialogs.dialog(in: tab.id), open.number > dialogMark {
+            dialogLines.append("dialog open: \(open.summary)")
+            dialogLines.append("  answer it: \(open.howToAnswer)")
+            data["dialog"] = open.data
+        }
+        guard reports else {
+            return Answer(data, text: ([summary] + dialogLines).joined(separator: "\n"), untrusted: true)
+        }
+        if dialogs.blockingDialog(in: tab.id) == nil { await settle(tab) }
         var lines = [summary]
         var changes: [String] = []
         if tab.url != beforeURL { changes.append("  url: \(beforeURL) → \(tab.url)") }
@@ -414,11 +478,20 @@ extension CommandLineMethods {
             changes += shown.map { "  " + $0 }
             if diff.lines.count > shown.count { changes.append("  [\(diff.lines.count - shown.count) more changes: `klar snapshot -i --diff`]") }
         }
+        // A dialog that came while the page settled
+        dialogLines = dialogs.answered(in: tab.id, after: dialogMark).map { "  dialog: \($0.summary)" }
+        if let open = dialogs.dialog(in: tab.id), open.number > dialogMark {
+            dialogLines.append("dialog open: \(open.summary)")
+            dialogLines.append("  answer it: \(open.howToAnswer)")
+            data["dialog"] = open.data
+        }
         if !changes.isEmpty {
             lines.append("changes:")
             lines += changes
         }
-        return Answer(["changes": changes], text: lines.joined(separator: "\n"), untrusted: true)
+        lines += dialogLines
+        data["changes"] = changes
+        return Answer(data, text: lines.joined(separator: "\n"), untrusted: true)
     }
 
     /// The page's controls, as `snapshot -i` lists them
@@ -438,17 +511,26 @@ extension CommandLineMethods {
     private func afterNavigation(_ request: Request, _ tab: BrowserTab) async -> Answer {
         if request.params["wait"] == nil || request.bool("wait") {
             try? await Task.sleep(for: .milliseconds(150))
-            _ = await waitForLoad(tab, timeout: request.double("timeout") ?? 20)
+            if CommandLineDialogs.shared.blockingDialog(in: tab.id) == nil {
+                _ = await waitForLoad(tab, timeout: request.double("timeout") ?? 20)
+            }
+        }
+        // The page asks before it's left (beforeunload): it stays until answered
+        if let dialog = CommandLineDialogs.shared.blockingDialog(in: tab.id) {
+            var data = pageData(tab)
+            data["dialog"] = dialog.data
+            return Answer(data, text: "\(pageHeader(tab))\ndialog open: \(dialog.summary)\n  answer it: \(dialog.howToAnswer)",
+                          untrusted: true)
         }
         return Answer(pageData(tab), text: "✓ \(pageHeader(tab))", untrusted: true)
     }
 
-    private func target(_ tab: BrowserTab, selector: String, nth: Int?, allowDisabled: Bool = false) async throws -> [String: Any] {
+    func target(_ tab: BrowserTab, selector: String, nth: Int?, allowDisabled: Bool = false) async throws -> [String: Any] {
         try await run("target", [selector, ["nth": orNull(nth), "allowDisabled": allowDisabled] as [String: Any]], in: tab)
             as? [String: Any] ?? [:]
     }
 
-    private func click(_ request: Request, _ tab: BrowserTab, selector: String, count: Int? = nil) async throws -> String {
+    func click(_ request: Request, _ tab: BrowserTab, selector: String, count: Int? = nil) async throws -> String {
         let nth = request.int("nth")
         let count = count ?? max(request.int("count") ?? 1, 1)
         if request.bool("js") {
@@ -612,18 +694,20 @@ extension CommandLineMethods {
             });
             """
         }
-        var result: Any?
-        do {
-            // An expression first, so `document.title` gives its value
-            result = try await webView.callAsyncJavaScript(body("return (\n\(code)\n);"), arguments: [:], in: nil, contentWorld: world)
-        } catch {
-            let message = ((error as NSError).userInfo["WKJavaScriptExceptionMessage"] as? String) ?? ""
-            guard message.contains("SyntaxError") else { throw Self.scriptError(error) }
-            // Statements: a value only with `return`
+        let expression = body("return (\n\(code)\n);"), statements = body(code)
+        let result = try await untilDialog(tab) {
             do {
-                result = try await webView.callAsyncJavaScript(body(code), arguments: [:], in: nil, contentWorld: world)
+                // An expression first, so `document.title` gives its value
+                return try await webView.callAsyncJavaScript(expression, arguments: [:], in: nil, contentWorld: world)
             } catch {
-                throw Self.scriptError(error)
+                let message = ((error as NSError).userInfo["WKJavaScriptExceptionMessage"] as? String) ?? ""
+                guard message.contains("SyntaxError") else { throw Self.scriptError(error) }
+                // Statements: a value only with `return`
+                do {
+                    return try await webView.callAsyncJavaScript(statements, arguments: [:], in: nil, contentWorld: world)
+                } catch {
+                    throw Self.scriptError(error)
+                }
             }
         }
         guard let json = result as? String, json != "__klar_undefined__" else {
@@ -659,13 +743,15 @@ extension CommandLineMethods {
                 if met, let text { met = try await run("hasText", [text], in: tab) as? Bool == true }
                 if met, let script {
                     let webView = try await webView(of: tab, inWindow: false)
-                    met = try await webView.callAsyncJavaScript("return !!(await (async () => (\n\(script)\n))());", arguments: [:],
-                                                                in: nil, contentWorld: .page) as? Bool == true
+                    met = try await untilDialog(tab) {
+                        try await webView.callAsyncJavaScript("return !!(await (async () => (\n\(script)\n))());", arguments: [:],
+                                                              in: nil, contentWorld: .page)
+                    } as? Bool == true
                 }
                 lastError = nil
             } catch let error as CommandLineError {
                 // A page that's loading another document can't answer: asked again
-                if ["bad_selector", "usage"].contains(error.code) { throw error }
+                if ["bad_selector", "usage", "dialog_open"].contains(error.code) { throw error }
                 lastError = error
                 met = false
             } catch {
@@ -824,8 +910,20 @@ extension CommandLineMethods {
 }
 
 /// A value for a script's arguments, null when there's none
-private func orNull<Value>(_ value: Value?) -> Any {
+func orNull<Value>(_ value: Value?) -> Any {
     value.map { $0 as Any } ?? NSNull()
+}
+
+/// Which of a script and a dialog came first (`untilDialog`)
+final class DialogRace {
+    private(set) var isDone = false
+    var value: Any?
+
+    func finish(_ body: () -> Void) {
+        guard !isDone else { return }
+        isDone = true
+        body()
+    }
 }
 
 /// The lines added and removed between two lists of lines, in order: for

@@ -66,6 +66,24 @@ final class CommandLineControl {
         var stoppedTabIDs: Set<UUID> = []
         /// A command counter, for "since your snapshot 2 commands ago"
         var commandCount = 0
+        /// What it does with the dialogs pages ask for in its tabs
+        var dialogPolicy: CommandLineDialogs.Policy = .hold
+        /// What a prompt is answered with by `accept`, else its default
+        var dialogPolicyText: String?
+        /// The recorder's mark when the session's last two page commands in
+        /// each tab started: `network wait` looks from the one before
+        private var commandMarks: [UUID: (previous: Int?, current: Int)] = [:]
+
+        /// A page command in the tab is starting
+        func notePageCommand(in tabID: UUID) {
+            commandMarks[tabID] = (commandMarks[tabID]?.current, CommandLineRecorder.shared.mark)
+        }
+
+        /// Where the session's command before this one in the tab started,
+        /// if there was one
+        func previousCommandMark(in tabID: UUID) -> Int? {
+            commandMarks[tabID]?.previous
+        }
 
         init(name: String) {
             self.name = name
@@ -87,6 +105,8 @@ final class CommandLineControl {
         var clientName: String
         var lastCommandAt: Date
         var sessions: Set<String>
+        /// The session that acted there last, whose dialog policy applies
+        var lastSession: String
     }
 
     private var controls: [UUID: Control] = [:]
@@ -101,14 +121,17 @@ final class CommandLineControl {
                 "stopped", "The person pressed Stop in \(handle(for: tab.id)): they took the tab back.",
                 remedy: "Ask them before acting in it again; the next command there is allowed.")
         }
-        var control = controls[tab.id] ?? Control(clientName: client.name, lastCommandAt: Date(), sessions: [])
+        var control = controls[tab.id]
+            ?? Control(clientName: client.name, lastCommandAt: Date(), sessions: [], lastSession: session.name)
         control.clientName = client.name
         control.lastCommandAt = Date()
         control.sessions.insert(session.name)
+        control.lastSession = session.name
         controls[tab.id] = control
         if tab.controllingCommandLine != client.name {
             tab.controllingCommandLine = client.name
         }
+        CommandLineRecorder.shared.startRecording(tab)
         scheduleRelease()
     }
 
@@ -121,6 +144,11 @@ final class CommandLineControl {
         controls[tabID] != nil
     }
 
+    /// The session that acted in the tab last, while it's controlled
+    func controllingSession(of tabID: UUID) -> Session? {
+        controls[tabID].flatMap { sessions[$0.lastSession] }
+    }
+
     /// Stop on the tab's bar: every program lets go of it, and each
     /// session that was acting there is told on its next command there
     func stop(_ tabID: UUID) {
@@ -131,8 +159,14 @@ final class CommandLineControl {
         release(tabID)
     }
 
-    func release(_ tabID: UUID) {
-        controls.removeValue(forKey: tabID)
+    /// Ends control of the tab. A dialog the page is waiting on goes to the
+    /// person, unless `dialogsToPerson` is false (the tab is about to close),
+    /// and what the tab's page did is no longer recorded.
+    func release(_ tabID: UUID, dialogsToPerson: Bool = true) {
+        if controls.removeValue(forKey: tabID) != nil {
+            CommandLineDialogs.shared.handOver(tabID, toPerson: dialogsToPerson)
+            CommandLineRecorder.shared.stopRecording(tabID)
+        }
         if let tab = BrowserWindowSession.allTabs.first(where: { $0.id == tabID }), tab.controllingCommandLine != nil {
             tab.controllingCommandLine = nil
         }

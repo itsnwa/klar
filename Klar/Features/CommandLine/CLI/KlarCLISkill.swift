@@ -163,6 +163,21 @@ nonisolated enum KlarCLISkill {
         - `eval <js>` runs JavaScript in the page and prints its result.
         - `batch "open x.com" "snapshot -i"` runs several commands at once (or a line each on standard input).
 
+        ## Dialogs, files, downloads, console and network
+
+        - A page's `alert`/`confirm`/`prompt` or "Leave this page?" in your tab waits for you: the action that opened
+          it says `dialog open: …`, and page commands fail with `dialog_open` until you answer with
+          `\(klar) dialog accept [text]` or `\(klar) dialog dismiss`. `\(klar) dialog policy accept` (or `dismiss`)
+          answers them at once for this session; actions still report them.
+        - `\(klar) upload @e9 ./file.pdf` chooses files for a file field (or the button that opens the chooser). If an
+          action reports `dialog open: file chooser`, answer it with `\(klar) upload ./file.pdf`.
+        - `\(klar) download @e4` (or `download <url>`) waits for the file and prints its path; `--path <dir>` puts it
+          there. `\(klar) downloads` lists Klar's downloads.
+        - `\(klar) errors` shows the page's uncaught errors and rejections, `\(klar) console --level warn` its console,
+          `\(klar) network --failed` (or `--filter "*/api/*"`, `--type fetch,xhr`) its requests with status and timing —
+          all since you began acting in the tab. `\(klar) network wait "/api/save"` after an action waits for its request.
+          `--follow --timeout 30s` keeps printing new ones. Check `errors` when a page doesn't do what you expect.
+
         ## Tabs
 
         - Each session has its own tab: `open` reuses it, `open --new` or `tab new <url>` adds one. The session is

@@ -194,6 +194,10 @@ class TabWebViewCoordinator: NSObject, ObservableObject, WKNavigationDelegate, W
         self.uiDelegate = CustomWKUIDelegate(tabId: tab.id, isPrivate: tab.isPrivate)
         webView.navigationDelegate = self
         webView.uiDelegate = uiDelegate
+        // A tab a program controls: what its page does is recorded from its first load
+        if tab.controllingCommandLine != nil {
+            CommandLineRecorder.shared.attach(webView, to: tab.id)
+        }
         pageIconLoader.onIcon = { [weak self] favicon, url in
             self?.showPageIcon(favicon, for: url)
         }

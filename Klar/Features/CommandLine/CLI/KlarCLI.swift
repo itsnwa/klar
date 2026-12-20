@@ -71,8 +71,34 @@ nonisolated enum KlarCLI {
         }
         let request = try KlarCLICommands.request(for: name, arguments: &arguments, options: &options)
         let connection = try connection ?? Connection.open(launching: options.launches)
+        if request.follows {
+            return try follow(request, options: options, connection: connection)
+        }
         let response = try connection.ask(request.method, params: request.params, options: options)
         return output(response, request: request, options: options)
+    }
+
+    /// `--follow`: asks again every half second for what's new since the
+    /// last answer (its `next`), printing only that, until interrupted or
+    /// `--timeout` runs out
+    private static func follow(_ request: KlarCLICommands.Request, options: GlobalOptions, connection: Connection) throws -> Int32 {
+        var params = request.params
+        let deadline = options.timeout.map { Date().addingTimeInterval($0) }
+        var isFirst = true
+        while true {
+            let response = try connection.ask(request.method, params: params, options: options)
+            let data = (response["result"] as? [String: Any])?["data"] as? [String: Any]
+            let isEmpty = (data?["entries"] as? [Any])?.isEmpty ?? false
+            if isFirst || !isEmpty || response["error"] != nil {
+                let status = output(response, request: request, options: options)
+                fflush(stdout)
+                if status != 0 { return status }
+            }
+            isFirst = false
+            if let next = data?["next"] as? Int { params["since"] = next }
+            if let deadline, Date() >= deadline { return 0 }
+            usleep(500_000)
+        }
     }
 
     static var versionLine: String {
