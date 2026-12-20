@@ -39,6 +39,7 @@ extension CommandLineMethods {
         register("page.get") { request in
             try await self.onPage(request, reading: true) { tab in
                 let what = try request.require("what", "what to get (title, url, text, html, value, attr, count, box…)")
+                if ["html", "attr"].contains(what.lowercased()) { try await self.checkNoFilledSecret(in: tab, "get \(what)") }
                 let value = try await self.run("get", [what, orNull(request.string("selector")), orNull(request.string("name")),
                                                        orNull(request.int("nth"))], in: tab)
                 return Answer(orNull(value), text: Self.text(of: value), untrusted: true)
@@ -173,6 +174,7 @@ extension CommandLineMethods {
         }
         register("page.pdf") { request in
             try await self.onPage(request, reading: true) { tab in
+                try await self.checkNoFilledSecret(in: tab, "pdf")
                 let data = try await self.webView(of: tab).pdf(configuration: WKPDFConfiguration())
                 return Answer(["pdf": data.base64EncodedString(), "bytes": data.count], text: "✓ PDF of \(self.pageHeader(tab))", untrusted: true)
             }
@@ -671,6 +673,7 @@ extension CommandLineMethods {
 
     private func evaluate(_ request: Request, _ tab: BrowserTab) async throws -> Answer {
         let code = try request.require("code", "a script")
+        try await willRunScript(in: tab, "eval")
         let world: WKContentWorld = request.bool("isolated") ? CommandLinePageScript.world : .page
         let webView = try await webView(of: tab, inWindow: false)
         func body(_ inner: String) -> String {
@@ -731,6 +734,7 @@ extension CommandLineMethods {
         guard selector != nil || text != nil || urlPattern != nil || script != nil || load else {
             throw CommandLineError.usage("Wait for what? An element, --text, --url, --load, --fn, or a number of milliseconds.")
         }
+        if script != nil { try await willRunScript(in: tab, "wait --fn") }
         let timeout = min(request.double("timeout") ?? 10, 600)
         let start = Date()
         var lastError: CommandLineError?
@@ -784,6 +788,7 @@ extension CommandLineMethods {
     }
 
     private func screenshot(_ request: Request, _ tab: BrowserTab) async throws -> Answer {
+        try await checkNoFilledSecret(in: tab, "screenshot")
         let webView = try await webView(of: tab)
         let configuration = WKSnapshotConfiguration()
         if let selector = request.string("selector"), !selector.isEmpty {
@@ -818,7 +823,7 @@ extension CommandLineMethods {
     // MARK: - Keys
 
     /// Runs input, turning its failure into the command's
-    private static func input(_ body: () throws -> Void) throws {
+    static func input(_ body: () throws -> Void) throws {
         do {
             try body()
         } catch WebViewInput.Failure.notInWindow {

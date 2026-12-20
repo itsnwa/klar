@@ -9,6 +9,7 @@ extension CommandLineMethods {
             try await self.onPage(request) { tab in
                 let method = try request.require("method", "a DevTools command (Runtime.evaluate, Page.navigate…)")
                 let params = try Self.objectParameter(request.params["params"], "params")
+                try await self.willRunScript(in: tab, "cdp")
                 // Events the command brings come after this
                 let mark = CommandLineDevTools.shared.lastNumber
                 let result = JSONSafe.value(try await CommandLineDevTools.shared.send(method, params: params, in: tab,

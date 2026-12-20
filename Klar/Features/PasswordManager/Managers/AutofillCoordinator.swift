@@ -542,6 +542,12 @@ final class AutofillCoordinator: NSObject, ObservableObject {
         }
     }
 
+    /// `klar signin` filled a saved account on `host`: submitting it
+    /// doesn't offer to save it again
+    func didFillFromCommandLine(host: String) {
+        lastFilledHost = PasswordManager.normalize(host: host)
+    }
+
     // MARK: - Saving
 
     private func handleFormSubmitted(body: Any, host frameHost: String, webView: WKWebView) {

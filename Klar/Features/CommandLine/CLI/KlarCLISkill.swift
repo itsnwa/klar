@@ -188,6 +188,13 @@ nonisolated enum KlarCLISkill {
           file, readable only by the person, and prints counts, not values. `\(klar) state load <file>` signs in again
           (then `open` or `reload` the site). Don't commit or print these files, and only save sign-ins the person
           asked you to keep.
+        - On a sign-in page, `\(klar) signin` fills the person's saved account (`--account <username>` when there are
+          several: `\(klar) accounts` lists usernames) and `--submit` sends it; `\(klar) signin --code` fills a
+          verification code. Klar fills the password or code itself, so you never see it: don't ask the person for
+          passwords. The first sign-in to a site as an account waits for them to allow it with Touch ID. On a
+          sign-in's first step it fills the username: run it again when the password field shows. Until the form is
+          sent, `eval`, `wait --fn`, `cdp`, `screenshot`, `pdf` and `get html|attr` are refused in that tab; and sign in
+          before running scripts in a page, since it's refused in one you ran scripts in (reload it then).
 
         ## Scripts, flows and DevTools
 
@@ -238,6 +245,8 @@ nonisolated enum KlarCLISkill {
         - Long output is cut at 12,000 characters, the whole of it saved to a file whose path is printed.
           Narrow it (`-s <selector>`, `--limit`) rather than reading everything.
         - `--json` gives `{"success", "data", "error"}`; errors have a `code` and a `remedy` saying what to do.
+        - `\(klar) config` lists Klar's settings programs can reach; `config set <key> <value>` changes one (some ask
+          the person first). Only change settings when the person asks.
         - `notes` keeps notes about a site for next time (`notes add "Search is under the ☰ menu"`); read them
           when you come back to a site.
         - `\(klar) methods <method>` shows what one of Klar's methods takes, for `\(klar) call <method> '{…}'`.

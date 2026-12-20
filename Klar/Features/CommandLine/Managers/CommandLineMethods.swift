@@ -9,8 +9,10 @@ import AppKit
 /// what happens around a page (dialogs, files, downloads, console, network)
 /// in `CommandLineMethods+Activity`, what sites keep (cookies, storage,
 /// saved sign-ins) in `CommandLineMethods+Storage`, the DevTools
-/// protocol in `CommandLineMethods+DevTools`, and events and hooks in
-/// `CommandLineMethods+Events`.
+/// protocol in `CommandLineMethods+DevTools`, events and hooks in
+/// `CommandLineMethods+Events`, signing in with saved accounts in
+/// `CommandLineMethods+SignIn`, and settings in
+/// `CommandLineMethods+Settings`.
 @MainActor
 final class CommandLineMethods {
     static let shared = CommandLineMethods()
@@ -105,6 +107,8 @@ final class CommandLineMethods {
         registerFlowMethods()
         registerUserscriptMethods()
         registerEventMethods()
+        registerSignInMethods()
+        registerSettingsMethods()
         register("methods") { [unowned self] request in
             self.listMethods(request)
         }

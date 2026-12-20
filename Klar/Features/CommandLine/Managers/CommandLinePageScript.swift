@@ -344,7 +344,10 @@ enum CommandLinePageScript {
       return !!fieldset && !fieldset.querySelector(':scope > legend')?.contains(element);
     };
 
+    // A field `klar signin` filled (`data-klar-filled`, set by the autofill
+    // script) stays a secret even if the page shows it as text
     const isPasswordLike = (element) => {
+      if (element.hasAttribute('data-klar-filled')) return true;
       if (element.localName !== 'input') return false;
       const type = (element.getAttribute('type') || '').toLowerCase();
       const hints = ((element.getAttribute('autocomplete') || '') + ' ' + (element.name || '') + ' ' + (element.id || '')).toLowerCase();
@@ -1111,6 +1114,7 @@ enum CommandLinePageScript {
     // code, a card's number or code
     const secretKind = (element) => {
       if (!isPasswordLike(element)) return null;
+      if (element.getAttribute('data-klar-filled') === 'code') return 'code';
       const hints = ((element.getAttribute('autocomplete') || '') + ' ' + (element.name || '') + ' ' + (element.id || '')).toLowerCase();
       if (/one-time-code|\botp\b/.test(hints)) return 'code';
       if (/cc-number/.test(hints)) return 'card';
@@ -1119,10 +1123,14 @@ enum CommandLinePageScript {
       return 'password';
     };
 
+    // How many fields `klar signin` filled with a password or code still
+    // hold one: while any do, commands that could read it wait
+    const filledSecrets = () => deepQueryAll('[data-klar-filled]').filter((element) => element.isConnected && element.value).length;
+
     globalThis.__klarCLI = {
       snapshot, target, prepareTyping, focusedField, setValue, fieldValueIs, valueOf, selectOptions, checkState, clickElement, focusElement,
       scrollIntoView, scrollPage, get, is, find, text, links, exists, hasText, elementAt, pageInfo, fileInput, fileNames,
-      selectorFor, secretKind,
+      selectorFor, secretKind, filledSecrets,
     };
     """#
 }

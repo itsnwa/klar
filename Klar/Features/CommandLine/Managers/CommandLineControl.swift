@@ -174,8 +174,10 @@ final class CommandLineControl {
             CommandLineRecorder.shared.stopRecording(tabID)
             CommandLineDevTools.shared.release(tabID)
         }
-        if let tab = BrowserWindowSession.allTabs.first(where: { $0.id == tabID }), tab.controllingCommandLine != nil {
-            tab.controllingCommandLine = nil
+        if let tab = BrowserWindowSession.allTabs.first(where: { $0.id == tabID }) {
+            if tab.controllingCommandLine != nil { tab.controllingCommandLine = nil }
+        } else {
+            CommandLineSignIns.shared.tabDidClose(tabID)
         }
         if controls.isEmpty {
             releaseTimer?.invalidate()

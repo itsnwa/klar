@@ -1114,7 +1114,101 @@ class WebViewConfiguration {
                 }
             }
 
+            // `klar signin`'s fields, with nothing focused: the visible
+            // password field (not one for a new password) and the username
+            // box before it, else a lone username box (a sign-in's first
+            // step), and a verification code box. The focused field wins.
+            function inputsIn(root) {
+                const inputs = Array.from(root.querySelectorAll('input'));
+                for (const element of root.querySelectorAll('*')) {
+                    if (element.shadowRoot) inputs.push(...inputsIn(element.shadowRoot));
+                }
+                return inputs;
+            }
+            function isShown(input) {
+                if (input.disabled || input.readOnly || (input.type || '').toLowerCase() === 'hidden') return false;
+                const rect = input.getBoundingClientRect();
+                return rect.width >= 2 && rect.height >= 2 && getComputedStyle(input).visibility === 'visible';
+            }
+            function isCurrentPassword(input) {
+                return isPasswordField(input) && !hasPhrase(wordString(input.getAttribute('autocomplete')), 'new password');
+            }
+            function signInFields() {
+                const inputs = inputsIn(document).filter(isShown);
+                const focused = innermostActiveElement();
+                const pick = (test) => (focused instanceof HTMLInputElement && inputs.includes(focused) && test(focused))
+                    ? focused : inputs.find(test) || null;
+                const password = pick(isCurrentPassword);
+                let username = null;
+                if (password) {
+                    const related = findRelatedUsername(password);
+                    if (related && isShown(related)) username = related;
+                } else if (!inputs.some(isPasswordField)) {
+                    username = pick((input) => {
+                        const autocomplete = wordString(input.getAttribute('autocomplete'));
+                        return hasPhrase(autocomplete, 'username') || hasPhrase(autocomplete, 'webauthn');
+                    }) || pick((input) => isUsernameField(input) && !isOTPField(input));
+                }
+                return { password, username, code: pick(isOTPField) };
+            }
+
             window.__klarAutofill = {
+                // For `klar signin`: what the page's sign-in form asks for,
+                // and the username already typed into it
+                signInForm: function() {
+                    const fields = signInFields();
+                    return {
+                        password: !!fields.password,
+                        username: !!fields.username,
+                        code: !!fields.code,
+                        typedUsername: fields.username ? fields.username.value : ''
+                    };
+                },
+                // `klar signin`'s fill, only on the site Klar looked the
+                // account up for. Secrets are marked so the command's own
+                // reads leave them out (`data-klar-filled`), and the last
+                // field filled gets focus, for Return to submit.
+                fillSignIn: function(payload) {
+                    if (!payload || location.hostname.toLowerCase() !== payload.host) return { error: 'navigated' };
+                    const fields = signInFields();
+                    const filled = [];
+                    let last = null;
+                    if (payload.code) {
+                        if (!fields.code) return { error: 'no_field' };
+                        const boxes = digitBoxes(fields.code);
+                        if (boxes) {
+                            const digits = Array.from(payload.code.replace(/\s/g, ''));
+                            boxes.forEach((box, index) => {
+                                if (index >= digits.length) return;
+                                fillField(box, digits[index]);
+                                box.setAttribute('data-klar-filled', 'code');
+                                last = box;
+                            });
+                        } else {
+                            fillField(fields.code, payload.code);
+                            fields.code.setAttribute('data-klar-filled', 'code');
+                            last = fields.code;
+                        }
+                        filled.push('code');
+                    } else {
+                        if (fields.username && payload.username) {
+                            fillField(fields.username, payload.username);
+                            filled.push('username');
+                            last = fields.username;
+                        }
+                        if (fields.password && payload.password) {
+                            fillField(fields.password, payload.password);
+                            fields.password.setAttribute('data-klar-filled', 'password');
+                            filled.push('password');
+                            last = fields.password;
+                        }
+                        if (!filled.length) return { error: 'no_field' };
+                    }
+                    if (last) {
+                        try { last.focus(); } catch (e) { /* a field that can't take focus */ }
+                    }
+                    return { filled };
+                },
                 showIcon: function() {
                     const input = innermostActiveElement();
                     if (input instanceof HTMLInputElement && fieldKinds.has(input)) showIcon(input);

@@ -396,6 +396,27 @@ nonisolated enum CommandLineCatalog {
             summary: "Load a saved state's cookies and localStorage into the tab's profile, signing in to its sites",
             details: "Into the session's tab's profile, else the profile of the space in front. Reload or open the site afterwards.",
             params: [.string("path", "The file's absolute path.", required: true), tab]),
+        CommandLineMethodSpec(
+            "page.signin", title: "Sign in", effect: .destructive,
+            summary: "Fill the page's sign-in form with the person's saved account (Klar's passwords or the Passwords app), or a verification code",
+            details: """
+            Klar fills the password or code itself: it never reaches you. The person allows each site and account the \
+            first time, with Touch ID, so that sign-in waits for them. Fills the username and password (or only the \
+            username, on a sign-in's first step; run it again when the password field shows), or with code the \
+            verification code. Name the account when several are saved (accounts_list). While a password or code \
+            Klar filled is in the page, page_eval, page_wait with fn, cdp_send, page_screenshot, page_pdf and \
+            page_get html or attr are refused there: submit the form first. Refused in a page you ran scripts in \
+            (page_eval, page_wait with fn, cdp_send): reload it, then sign in first.
+            """,
+            params: [.string("account", "The account's username (accounts_list). Without it, the only one saved, or the one typed in the form."),
+                     .boolean("code", "Fill a verification code from the Passwords app (or Messages or Mail) instead of a password. "
+                              + "A page that only asks for a code gets one without it."),
+                     .boolean("submit", "Press Return in the last field filled, to send the form."),
+                     tab, noChanges]),
+        CommandLineMethodSpec(
+            "accounts.list", title: "Saved accounts", effect: .reads,
+            summary: "The usernames saved for the page's site (never passwords), and which the person allowed for page_signin",
+            params: pageParams),
 
         // The DevTools protocol
         CommandLineMethodSpec(
@@ -515,6 +536,22 @@ nonisolated enum CommandLineCatalog {
             "userscripts.disable", title: "Switch off a userscript", effect: .changes,
             summary: "Switch a userscript off, keeping it", params: [userscript]),
 
+        // Settings
+        CommandLineMethodSpec(
+            "config.list", title: "List settings", effect: .reads,
+            summary: "Klar's settings that programs can reach, with their values"),
+        CommandLineMethodSpec(
+            "config.get", title: "Get a setting", effect: .reads,
+            summary: "A setting's value, what it does and the values it takes", params: [settingKey]),
+        CommandLineMethodSpec(
+            "config.set", title: "Change a setting", effect: .changes,
+            summary: "Change one of Klar's settings (in config.toml)",
+            details: """
+            Some changes ask the person first (privacy, passwords, history, iCloud, tab closing, developer tools), \
+            and some settings only they change (config_get says which). Only change settings the person asked you to.
+            """,
+            params: [settingKey, .string("value", "The new value: true or false, one of its choices, or text.", required: true)]),
+
         CommandLineMethodSpec(
             "methods", title: "List methods", effect: .reads,
             summary: "List the methods Klar answers",
@@ -522,6 +559,7 @@ nonisolated enum CommandLineCatalog {
             isTool: false),
     ]
 
+    private static let settingKey = Param.string("key", "The setting, as config_list names it (appearance.mode).", required: true)
     private static let cookieDomain = Param.string(
         "domain", "Another site's cookies, by domain (example.com): those for it, its subdomains, and domain cookies of the domains above it. "
             + "Without it, the site of the tab's page.")

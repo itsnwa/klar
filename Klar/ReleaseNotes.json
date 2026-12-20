@@ -16,6 +16,11 @@
         "symbol": "bolt.horizontal",
         "title": "Events and hooks",
         "detail": "Follow what happens in Klar with klar events, as tabs open, load and close and downloads finish, and run a program of your own each time with klar on, once you allow it; private tabs are never reported."
+      },
+      {
+        "symbol": "key",
+        "title": "Agents sign in for you",
+        "detail": "Coding agents can sign in to a site with your saved passwords and verification codes using klar signin, once you allow each site and account with Touch ID, without ever seeing the password, and read or change Klar’s settings with klar config, asking you first for the ones that matter."
       }
     ],
     "improvements": [

@@ -773,6 +773,35 @@ nonisolated enum KlarCLICommands {
             }
         },
 
+        Command(names: ["signin", "login"], usage: "signin [--account <username>] [--code] [--submit]",
+                summary: "Sign in with the person's saved account, or a verification code, without seeing the password", group: .storage,
+                details: """
+                signin                       fill the page's sign-in form: the only account saved for the site, or the
+                                             one typed in the form (`accounts` lists them)
+                signin --account me@x.com    that account
+                signin --submit              and press Return to send the form
+                signin --code                a verification code from the Passwords app (or Messages or Mail); a page
+                                             that only asks for a code gets one without --code
+                Klar fills the password or code itself: it never reaches the command. The person allows each site and
+                account the first time, with Touch ID, so that sign-in waits for them (they can take it back in Settings).
+                On a sign-in's first step (a username field alone) it fills the username: run it again for the password.
+                While a password or code Klar filled is in the page, eval, wait --fn, cdp, screenshot, pdf and
+                get html|attr are refused there: send the form first. It's refused in a page you ran scripts in
+                (eval, wait --fn, cdp): reload it, then sign in first.
+                """, brief: "signin [--account A] [--code]") { parser, _ in
+            var params: [String: Any] = [:]
+            if let account = parser.option("--account") { params["account"] = account }
+            if parser.flag("--code") { params["code"] = true }
+            if parser.flag("--submit") { params["submit"] = true }
+            _ = try positionals(&parser, 0...0, "signin [--account <username>] [--code] [--submit]")
+            return Request(method: "page.signin", params: params)
+        },
+        Command(names: ["accounts"], usage: "accounts",
+                summary: "The usernames saved for the page's site (never passwords)", group: .storage) { parser, _ in
+            _ = try positionals(&parser, 0...0, "accounts")
+            return Request(method: "accounts.list")
+        },
+
         // Pictures
         Command(names: ["screenshot"], usage: "screenshot [<path>] [-s <selector>] [--format png|jpeg] [--quality N]",
                 summary: "Save a picture of what the tab shows, or of an element (to a temporary file without a path)", group: .pictures) { parser, _ in
@@ -969,6 +998,32 @@ nonisolated enum KlarCLICommands {
         },
 
         // More
+        Command(names: ["config", "settings"], usage: "config [list | get <key> | set <key> <value>]",
+                summary: "Read Klar's settings, and change the ones programs may", group: .more,
+                details: """
+                config                          the settings programs can reach, with their values
+                config get appearance.mode      one, with what it does and the values it takes
+                config set appearance.mode Dark
+                Some changes ask the person first (privacy, passwords, history, iCloud, tab closing, developer
+                tools), and some settings only they change (the download folder, the Ollama and custom search
+                addresses). Only change settings the person asked you to.
+                """, brief: "config [get|set]") { parser, _ in
+            var values = try positionals(&parser, 0...3, "config [list | get <key> | set <key> <value>]")
+            let action = values.isEmpty ? "list" : values.removeFirst()
+            switch (action.lowercased(), values.count) {
+            case ("list", 0), ("ls", 0):
+                return Request(method: "config.list")
+            case ("get", 1):
+                return Request(method: "config.get", params: ["key": values[0]])
+            case ("set", 2):
+                return Request(method: "config.set", params: ["key": values[0], "value": values[1]])
+            case (_, 0) where action.contains("."):
+                return Request(method: "config.get", params: ["key": action])
+            default:
+                throw CommandLineError.usage("config takes list, get <key> or set <key> <value>.",
+                                             remedy: "`\(CommandLineProtocol.commandName) help config`")
+            }
+        },
         Command(names: ["status"], usage: "status", summary: "Klar's version and windows, and this session", group: .more) { parser, _ in
             _ = try positionals(&parser, 0...0, "status")
             return Request(method: "klar.status")

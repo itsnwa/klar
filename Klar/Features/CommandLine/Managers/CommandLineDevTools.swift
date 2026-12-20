@@ -75,6 +75,12 @@ final class CommandLineDevTools: DevToolsClient {
         }
     }
 
+    /// Whether any command line session has a DevTools session in the tab,
+    /// whose scripts for new documents go into its next page too
+    func isAttached(to tabID: UUID) -> Bool {
+        records.values.contains { $0.tabID == tabID && $0.devTools != nil }
+    }
+
     /// The session's events in the tab after `since`
     func events(sessionName: String, tabID: UUID, since: Int?) -> (events: [Event], attached: Bool) {
         guard let record = records[Self.key(sessionName, tabID)] else { return ([], false) }

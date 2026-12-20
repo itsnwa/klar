@@ -17,6 +17,15 @@ struct CommandLineSettingsSection: View {
     @State private var isAddingMCP = false
 
     private var command: String { CommandLineProtocol.commandName }
+    private var signIns: CommandLineSignIns { .shared }
+
+    /// Who may sign in with it, and since when: Klar fills it for programs
+    /// without asking until it's removed
+    private func signInSubtitle(_ approval: CommandLineSignIns.Approval) -> String {
+        let what = approval.isForCodes ? "fill its verification codes" : "sign in as this account"
+        return "Programs may \(what) with \(command) signin without asking again. \(approval.client) was allowed on "
+            + approval.approvedAt.formatted(date: .abbreviated, time: .omitted)
+    }
 
     var body: some View {
         Section("Command Line") {
@@ -49,6 +58,16 @@ struct CommandLineSettingsSection: View {
                             addMCPServer()
                         }
                         .disabled(isAddingMCP)
+                    }
+                }
+            }
+
+            // Shown with the setting off too, so they can still be taken back
+            ForEach(signIns.approvals) { approval in
+                SettingsRow(title: approval.isForCodes ? "Verification codes on \(approval.host)" : "\(approval.account) on \(approval.host)",
+                            subtitle: signInSubtitle(approval)) {
+                    Button("Remove") {
+                        signIns.revoke(approval)
                     }
                 }
             }

@@ -1325,6 +1325,7 @@ class TabWebViewCoordinator: NSObject, ObservableObject, WKNavigationDelegate, W
         lastHistoryItem = webView.backForwardList.currentItem
         tab.didNavigate()
         DevToolsProtocol.shared.documentDidCommit(in: tab)
+        CommandLineSignIns.shared.documentDidCommit(in: tab.id)
         CommandLineEvents.shared.tabNavigated(tab, url: webView.url?.absoluteString ?? tab.url)
     }
 
